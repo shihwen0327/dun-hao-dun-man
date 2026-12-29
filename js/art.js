@@ -169,6 +169,11 @@
       } else {
         head.push(E(-4, -31.5, 1.4, 1.9, INK), E(4, -31.5, 1.4, 1.9, INK));
         head.push(C(-3.5, -32.2, 0.5, '#fff'), C(4.5, -32.2, 0.5, '#fff'));
+        if (acc === 'glasses') {
+          head.push(L('M-7.8 -33.6 L-1.2 -33.6 L-1.2 -29.6 L-7.8 -29.6 Z', INK, 1.1));
+          head.push(L('M1.2 -33.6 L7.8 -33.6 L7.8 -29.6 L1.2 -29.6 Z', INK, 1.1));
+          head.push(L('M-1.2 -32.2 L1.2 -32.2', INK, 1));
+        }
       }
       if (Lk.brows) head.push(L('M-6.6 -35.2 L-2 -34.4', INK, 2), L('M6.6 -35.2 L2 -34.4', INK, 2));
       if (Lk.mouth === 'open') head.push(E(0, -26.6, 2, 1.7, '#8a2f3a', true));
@@ -228,6 +233,10 @@
         head.push(L('M3.6 -32.4 L-2.6 -32.4', '#1d1d24', 1));
       } else {
         head.push(E(6.2, -31.5, 1.4, 2, INK), C(6.6, -32.2, 0.5, '#fff'));
+        if (acc === 'glasses') {
+          head.push(L('M3.4 -33.6 L9.4 -33.6 L9.4 -29.6 L3.4 -29.6 Z', INK, 1.1));
+          head.push(L('M3.4 -32.4 L-2.6 -32.4', INK, 1));
+        }
       }
       if (Lk.brows) head.push(L('M3.4 -35.3 L7.8 -34.6', INK, 2));
       if (Lk.mouth === 'open') head.push(E(8, -26.6, 1.5, 1.5, '#8a2f3a', true));
@@ -466,6 +475,16 @@
       line(ctx, [X + 17, Y + 10, X + 22, Y + 10], '#b0bac4', 1);
       line(ctx, [X + 17, Y + 13, X + 21, Y + 13], '#b0bac4', 1);
       line(ctx, [X + 25, Y + 6, X + 28, Y + 17], '#d9534f', 2);
+    },
+    pc: function (ctx, X, Y, W, H) {
+      block(ctx, X + 2, Y + 3, W - 4, H - 4, 6, WOOD, WOOD_D);
+      box(ctx, X + W * 0.18, Y - 8, W * 0.5, 18, 2, '#2a2a33');
+      box(ctx, X + W * 0.18 + 2, Y - 6, W * 0.5 - 4, 14, 1.5, '#3d7bd9');
+      line(ctx, [X + W * 0.22, Y - 2, X + W * 0.4, Y - 2], 'rgba(255,255,255,0.55)', 1.5);
+      circ(ctx, X + W * 0.62, Y - 4, 1.6, '#ff6b6b');
+      box(ctx, X + W * 0.4, Y + 10, 6, 4, 1, '#2a2a33');
+      box(ctx, X + W * 0.2, Y + 15, W * 0.42, 6, 2, '#3f4652');
+      box(ctx, X + W * 0.74, Y + 8, 8, 12, 3, '#f0c419');
     },
     tv: function (ctx, X, Y, W, H) {
       block(ctx, X + 4, Y + 10, W - 8, H - 11, 6, '#8a6a4a', '#6b5038');

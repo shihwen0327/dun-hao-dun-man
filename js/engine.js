@@ -8,7 +8,18 @@
 
   var CFG = {
     TOTAL_MONTHS: 50,
-    DEMO_LAST_MONTH: 6, // 第一階段體驗版到第 6 個月
+    PAROLE_MONTH: 26, // 刑期過半（刑法第 77 條）才能提報假釋
+    PAROLE_REVIEW: 2, // 提報後幾個月出結果
+    PAROLE_RETRY: 4, // 被駁回後幾個月才能再提報
+    PAROLE_WAIT: 2, // 選「再等等」後幾個月再問
+    REDUCE_DAYS: { 3: 2, 2: 4, 1: 6 }, // 累進處遇縮短刑期：每月縮幾天（條例第 28-1 條）
+    OUT_MONTHS: 6, // 出獄後復出幾個月
+    REL_ALLY: 2, // 跟某室友打屁，他的朋友好感 +2
+    REL_ENEMY: -2, // 他的死對頭好感 -2
+    SCANDAL_BASE: 2,
+    SCANDAL_PER_MOUTH: 0.25, // 嘴砲超過 50 的部分，每點 +0.25%
+    SCANDAL_MAX: 60,
+    OUT_FANS_DECAY: -3,
     SLOTS: 4,
     ISO_SLOTS: 2, // 違規舍那個月只有 2 個行動
     STAT_KEYS: ['stamina', 'mood', 'social', 'edu', 'mouth', 'fans'],
@@ -28,8 +39,8 @@
     CHAPTERS: [
       { id: 1, name: '新收適應', from: 1, to: 6 },
       { id: 2, name: '站穩腳步', from: 7, to: 25 },
-      { id: 3, name: '假釋攻防', from: 26, to: 50 },
-      { id: 4, name: '出獄復出', from: 51, to: 56 }
+      { id: 3, name: '假釋攻防', from: 26, to: 999 },
+      { id: 4, name: '出獄復出', from: 0, to: 0 } // 出獄後一律算第四章
     ]
   };
 
@@ -38,6 +49,7 @@
     money: '勞作金', plan: '企劃', risk: '違規風險', viol: '違規', work: '作業分'
   };
   var GRADE_NAME = { 4: '第四級', 3: '第三級', 2: '第二級', 1: '第一級' };
+  var COUNT_NAME = { letters: '寫信', streams: '直播', jobs: '打工' };
 
   /* ───── 隨機數（固定種子，可重現） ───── */
   function rand(s) {
@@ -50,6 +62,12 @@
 
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+  /* 目前章節：出獄後一律第四章 */
+  function chapterOf(s) {
+    if (s.out) return CFG.CHAPTERS[3];
+    return getChapter(s.month);
+  }
+
   function getChapter(month) {
     for (var i = 0; i < CFG.CHAPTERS.length; i++) {
       var c = CFG.CHAPTERS[i];
@@ -59,7 +77,7 @@
   }
 
   function freshMonth() {
-    return { talks: 0, studies: 0, work: 0, workBonus: 0, risk: 0, violated: false, earned: 0 };
+    return { talks: 0, studies: 0, work: 0, workBonus: 0, risk: 0, violated: false, earned: 0, letters: 0 };
   }
 
   /* ───── 建立新遊戲 ───── */
@@ -71,7 +89,7 @@
       if (c.mate) mates[id] = { aff: c.startAff || 30, arc: 0 };
     });
     var s = {
-      v: 1,
+      v: 2,
       seed: seed,
       rng: seed,
       month: 1,
@@ -103,7 +121,13 @@
       totalEarned: 0,
       ach: [],
       log: [],
-      report: null
+      report: null,
+      parole: { tries: 0, at: null, next: CFG.PAROLE_MONTH, passed: false },
+      reducedDays: 0,
+      counts: { letters: 0, streams: 0, jobs: 0 },
+      letterMonths: [],
+      out: null,
+      ending: null
     };
     startMonth(s);
     return s;
@@ -136,9 +160,27 @@
     if (req.mate) {
       for (var mid in req.mate) {
         var mr = req.mate[mid], ma = s.mates[mid] ? s.mates[mid].aff : 0;
-        if (mr.gte != null && ma < mr.gte) return { ok: false, reason: D.characters[mid].name + '好感 ≥ ' + mr.gte };
+        var mn = D.characters[mid] ? D.characters[mid].name : mid;
+        if (mr.gte != null && ma < mr.gte) return { ok: false, reason: mn + '好感 ≥ ' + mr.gte };
+        if (mr.lte != null && ma > mr.lte) return { ok: false, reason: mn + '好感 ≤ ' + mr.lte + ' 才會發生' };
       }
     }
+    if (req.grade) {
+      if (req.grade.lte != null && s.grade > req.grade.lte) return { ok: false, reason: '累進處遇需' + GRADE_NAME[req.grade.lte] + '以上' };
+      if (req.grade.gte != null && s.grade < req.grade.gte) return { ok: false, reason: '條件未達成' };
+    }
+    if (req.count) {
+      for (var ck in req.count) {
+        var cr = req.count[ck], cv = (s.counts && s.counts[ck]) || 0;
+        if (cr.gte != null && cv < cr.gte) return { ok: false, reason: (COUNT_NAME[ck] || ck) + '需 ' + cr.gte + ' 次' };
+      }
+    }
+    if (req.outN) {
+      var n = s.out ? s.out.n : 0;
+      if (req.outN.gte != null && n < req.outN.gte) return { ok: false, reason: '條件未達成' };
+      if (req.outN.lte != null && n > req.outN.lte) return { ok: false, reason: '條件未達成' };
+    }
+    if (req.outType && (!s.out || s.out.type !== req.outType)) return { ok: false, reason: '條件未達成' };
     return { ok: true };
   }
 
@@ -212,11 +254,11 @@
       s.phase = 'sick';
       return;
     }
-    var pre = D.events.filter(function (ev) {
+    var pre = systemPre(s).concat(D.events.filter(function (ev) {
       return ev.pre && isEligible(s, ev, true);
-    });
+    }).map(function (e) { return e.id; }));
     if (pre.length) {
-      s.pending = pre.map(function (e) { return e.id; });
+      s.pending = pre;
       s.evIndex = 0;
       s.evStage = 'pre';
       s.phase = 'events';
@@ -241,16 +283,20 @@
   }
 
   /* ───── 行動 ───── */
+  /* 目前能做的行動表：監所裡、出獄後不一樣 */
+  function actionsOf(s) { return s.out ? D.actionsOut : D.actions; }
+
   function canDoAction(s, id) {
-    var a = D.actions[id];
+    var a = actionsOf(s)[id];
     if (!a) return { ok: false, reason: '未知行動' };
     if (a.cost && s.money < a.cost) return { ok: false, reason: '勞作金不足' };
     return { ok: true };
   }
 
   function actionFx(s, act) {
-    var a = D.actions[act.id];
+    var a = actionsOf(s)[act.id];
     var fx = Object.assign({}, a.fx);
+    if (s.out) return outActionFx(s, act, fx);
     if (act.id === 'work') {
       var w = D.workshops[s.workshop || 'bag'];
       fx.stamina = (fx.stamina || 0) + w.stamina;
@@ -260,7 +306,27 @@
     if (act.id === 'talk' && act.target) {
       fx.aff = {};
       fx.aff[act.target] = CFG.TALK_AFF;
+      // 室友之間的結盟與衝突：朋友跟著加一點，死對頭扣一點
+      var rel = (D.relations || {})[act.target] || {};
+      (rel.allies || []).forEach(function (m) { if (s.mates[m]) fx.aff[m] = (fx.aff[m] || 0) + CFG.REL_ALLY; });
+      (rel.enemies || []).forEach(function (m) { if (s.mates[m]) fx.aff[m] = (fx.aff[m] || 0) + CFG.REL_ENEMY; });
     }
+    applyPerf(act, fx);
+    return fx;
+  }
+
+  /* 出獄後的行動效果 */
+  function outActionFx(s, act, fx) {
+    if (act.id === 'stream') fx.money = (fx.money || 0) + 40 + Math.round(s.stats.fans * 2);
+    if (act.id === 'talk' && act.target && D.outTalk && D.outTalk[act.target]) {
+      var extra = D.outTalk[act.target].fx;
+      Object.keys(extra).forEach(function (k) { fx[k] = (fx[k] || 0) + extra[k]; });
+    }
+    applyPerf(act, fx);
+    return fx;
+  }
+
+  function applyPerf(act, fx) {
     // 小遊戲表現：great / bad 會調整效果；ok 或沒玩就照一般效果
     var mg = D.minigames && D.minigames.perf[act.id];
     var pf = mg && act.perf && mg[act.perf];
@@ -270,7 +336,6 @@
         else fx[k] = (fx[k] || 0) + pf[k];
       });
     }
-    return fx;
   }
 
   /* 這個行動有沒有小遊戲；有的話回傳小遊戲代號 */
@@ -290,9 +355,12 @@
     var deltas = applyFx(s, actionFx(s, act), {});
     if (act.id === 'work') s.m.work++;
     if (act.id === 'study') s.m.studies++;
-    if (act.id === 'talk') s.m.talks++;
+    if (act.id === 'talk' && !s.out) s.m.talks++;
+    if (act.id === 'letter') { s.counts.letters++; s.m.letters++; }
+    if (act.id === 'stream') s.counts.streams++;
+    if (act.id === 'job') s.counts.jobs++;
     s.actions.push(act);
-    var name = D.actions[act.id].name;
+    var name = actionsOf(s)[act.id].name;
     if (act.id === 'talk' && act.target && D.characters[act.target]) {
       name += '（' + D.characters[act.target].name + '）';
     }
@@ -337,9 +405,10 @@
     if (ev.chainOnly) return false;
     if (ev.pre && !allowPre) return false;
     if (!ev.pre && allowPre) return false;
-    var ch = getChapter(s.month).id;
+    if (ev.system) return false;
+    var ch = chapterOf(s).id;
     if (ev.chapter && ev.chapter.indexOf(ch) < 0) return false;
-    if (ev.month && (s.month < ev.month[0] || s.month > ev.month[1])) return false;
+    if (ev.month && !s.out && (s.month < ev.month[0] || s.month > ev.month[1])) return false;
     var last = s.seen[ev.id];
     if (last != null) {
       if (!ev.repeat) return false;
@@ -369,16 +438,26 @@
         return list.indexOf(ev.id) < 0 && isEligible(s, ev, false);
       });
       if (!pool.length) break;
-      var total = pool.reduce(function (t, ev) { return t + (ev.weight || 10); }, 0);
+      var total = pool.reduce(function (t, ev) { return t + weightOf(s, ev); }, 0);
       var r = rand(s) * total;
       for (var i = 0; i < pool.length; i++) {
-        r -= pool[i].weight || 10;
+        r -= weightOf(s, pool[i]);
         if (r <= 0) { list.push(pool[i].id); break; }
       }
       if (r > 0) list.push(pool[pool.length - 1].id);
     }
-    if (!list.length) list.push('quiet');
+    if (!list.length) list.push(s.out ? 'o_quiet' : 'quiet');
     return list;
+  }
+
+  /* 最近三個月常寫信，會客和回信就比較常發生 */
+  function weightOf(s, ev) {
+    var w = ev.weight || 10;
+    if (ev.kind === 'visit' || ev.kind === 'letter') {
+      var recent = (s.letterMonths || []).filter(function (m) { return s.month - m <= 3; }).length;
+      w = w * (1 + Math.min(2, recent / 2));
+    }
+    return w;
   }
 
   function beginEvents(s) {
@@ -391,6 +470,11 @@
   function currentEvent(s) {
     if (s.phase !== 'events') return null;
     return findEvent(s.pending[s.evIndex]);
+  }
+
+  /* 事件文字：{rate} 換成假釋通過率、{left} 換成剩餘刑期 */
+  function textOf(s, ev) {
+    return String(ev.text || '').replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s));
   }
 
   /* 回傳選項清單（含是否可選、原因），hide 的不符合選項不回傳 */
@@ -417,6 +501,13 @@
       addLog(s, '分配到' + D.workshops[c.setWorkshop].name + '。');
     }
     if (c.chain) s.queue.push({ id: c.chain.id, at: s.month + (c.chain.after || 1) });
+    if (c.parole === 'submit') {
+      s.parole.at = s.month + CFG.PAROLE_REVIEW;
+      s.parole.tries++;
+      addLog(s, '提報假釋（第 ' + s.parole.tries + ' 次），' + CFG.PAROLE_REVIEW + ' 個月後出結果。');
+    } else if (c.parole === 'wait') {
+      s.parole.next = s.month + CFG.PAROLE_WAIT;
+    }
     addLog(s, '【' + ev.title + '】' + c.text);
     s.evIndex++;
     var done = s.evIndex >= s.pending.length;
@@ -444,6 +535,8 @@
   }
 
   function endMonth(s) {
+    if (s.m.letters) { s.letterMonths.push(s.month); if (s.letterMonths.length > 12) s.letterMonths.shift(); }
+    if (s.out) return endMonthOut(s);
     var rep = { month: s.month, earned: s.m.earned, violation: null, promoted: false, gradeBefore: s.grade };
 
     // 1. 違規判定
@@ -472,6 +565,16 @@
     s.workScoreSum += sc.work * 25;
     s.workMonths++;
 
+    // 縮短刑期（三級以上每月縮幾天）
+    var red = CFG.REDUCE_DAYS[s.grade] || 0;
+    if (red && !s.m.violated) {
+      var endBefore = sentenceEnd(s);
+      s.reducedDays += red;
+      rep.reduced = red;
+      if (sentenceEnd(s) < endBefore) addLog(s, '累積縮短刑期滿一個月，刑期少一個月！');
+    }
+    rep.sentenceEnd = sentenceEnd(s);
+
     // 3. 自然變化
     var decay = {
       stamina: CFG.DECAY.stamina,
@@ -497,12 +600,138 @@
     return rep;
   }
 
+  /* 出獄後的月底：沒有累進處遇，改判斷會不會「翻車」 */
+  function scandalChance(s) {
+    return clamp(CFG.SCANDAL_BASE + Math.max(0, s.stats.mouth - 50) * CFG.SCANDAL_PER_MOUTH + s.m.risk, 0, CFG.SCANDAL_MAX);
+  }
+
+  function endMonthOut(s) {
+    var rep = { month: s.month, out: true, outN: s.out.n, earned: s.m.earned, scandal: false };
+    rep.riskPct = Math.round(scandalChance(s));
+    if (rand(s) * 100 < rep.riskPct) {
+      rep.scandal = true;
+      s.out.scandals++;
+      rep.scandalFx = applyFx(s, { fans: -12, mood: -8 }, {});
+      addLog(s, '直播翻車了（第 ' + s.out.scandals + ' 次）。');
+      var limit = s.out.type === 'parole' ? 2 : 3;
+      if (s.out.scandals >= limit) {
+        s.flags.revoked = true;
+        rep.revoked = true;
+        addLog(s, s.out.type === 'parole' ? '保護管束期間屢次出包，假釋被撤銷。' : '翻車太多次，沒有人再相信你。');
+      }
+    }
+    rep.decay = applyFx(s, { stamina: CFG.DECAY.stamina, mood: CFG.DECAY.mood, fans: CFG.OUT_FANS_DECAY }, {});
+    if (s.stats.stamina <= 0 || s.stats.mood <= 0) {
+      s.sickNext = true;
+      s.sickCount++;
+      rep.sick = true;
+      addLog(s, (s.stats.stamina <= 0 ? '體力' : '心情') + '歸零，下個月要躺一個月。');
+    }
+    rep.newAch = checkAchievements(s);
+    s.report = rep;
+    s.phase = 'summary';
+    return rep;
+  }
+
+  /* ───── 刑期、假釋、出獄 ───── */
+  function sentenceEnd(s) {
+    return CFG.TOTAL_MONTHS - Math.floor((s.reducedDays || 0) / 30);
+  }
+  function sentenceLeft(s) {
+    return Math.max(0, sentenceEnd(s) - s.month + 1);
+  }
+
+  function paroleEligible(s) {
+    var p = s.parole;
+    return !s.out && !p.passed && p.at == null && s.month >= CFG.PAROLE_MONTH && s.month >= p.next &&
+      s.grade <= 2 && s.month < sentenceEnd(s) - 1;
+  }
+
+  /* 假釋通過率（%）：看累進級別、教化、違規、家人支持、嘴砲 */
+  function paroleRate(s) {
+    var r = 15;
+    r += s.grade === 1 ? 30 : s.grade === 2 ? 15 : 0;
+    r += s.stats.edu * 0.35;
+    r += s.stats.social * 0.1;
+    r -= s.violations * 6;
+    r -= Math.max(0, s.stats.mouth - 60) * 0.5;
+    if (s.flags.mom_good) r += 8;
+    if (s.flags.parole_plan) r += 6;
+    r += s.parole.tries * 5;
+    return Math.round(clamp(r, 5, 90));
+  }
+
+  /* 月初由系統安排的事件（假釋相關、出獄第一天） */
+  function systemPre(s) {
+    var out = [];
+    if (s.out) {
+      if (s.out.n === 1 && !s.seen.o_day1) out.push('o_day1');
+      return out;
+    }
+    if (s.parole.at != null && s.month >= s.parole.at) {
+      s.parole.at = null;
+      var rate = paroleRate(s);
+      s.parole.lastRate = rate;
+      if (rand(s) * 100 < rate) {
+        s.parole.passed = true;
+        addLog(s, '假釋審查通過！（通過率 ' + rate + '%）');
+        out.push('parole_pass');
+      } else {
+        s.parole.next = s.month + CFG.PAROLE_RETRY;
+        s.flags.parole_failed = true;
+        addLog(s, '假釋被駁回。（通過率 ' + rate + '%）');
+        out.push('parole_fail');
+      }
+    } else if (paroleEligible(s)) {
+      out.push('parole_offer');
+    }
+    return out;
+  }
+
+  function release(s, type) {
+    s.out = { type: type, n: 1, scandals: 0, from: s.month };
+    s.isoNext = false;
+    s.shopLock = 0;
+    s.queue = [];
+    s.flags['released_' + type] = true;
+    addLog(s, type === 'parole' ? '假釋出獄！接下來是保護管束期間。' : '刑期期滿，出獄。');
+  }
+
+  /* ───── 結局判定（依序檢查，先符合先拿） ───── */
+  function decideEnding(s) {
+    var st = s.stats, f = s.flags;
+    if (f.revoked) return 'relapse';
+    if (s.grade === 1 && s.violations === 0 && workAvg(s) >= 85 && st.edu >= 75) return 'model';
+    if (f.meme_go && st.mouth >= 85 && st.fans >= 60) return 'meme';
+    if (st.fans >= 85 && s.plan >= 80 && st.edu >= 40) return 'king';
+    if ((f.kai_coach || f.team_offer) && st.edu >= 50 && s.plan >= 40) return 'coach';
+    if (st.edu >= 60 && (f.writer_deal || s.counts.letters >= 25)) return 'writer';
+    if (f.bo_promise && s.mates.bo && s.mates.bo.aff >= 60) return 'bento';
+    if (st.fans <= 20 && st.social <= 30) return 'forgotten';
+    if (s.out && s.out.type === 'full') return 'fullterm';
+    return 'office';
+  }
+
+  function finish(s) {
+    s.ending = decideEnding(s);
+    s.phase = 'ending';
+    var e = (D.endings || []).filter(function (x) { return x.id === s.ending; })[0];
+    addLog(s, '結局：' + (e ? e.name : s.ending));
+    return s.ending;
+  }
+
   function checkAchievements(s) {
     var got = [];
     function unlock(id) { if (s.ach.indexOf(id) < 0) { s.ach.push(id); got.push(id); } }
     if (s.violations > 0) unlock('first_viol');
     if (s.sickCount > 0) unlock('sick');
     if (s.month >= 6) unlock('chapter1');
+    if (s.flags.parole_failed) unlock('parole_fail');
+    if (s.parole && s.parole.passed) unlock('parole_ok');
+    if (s.out && s.out.scandals > 0) unlock('scandal');
+    if (s.reducedDays >= 30) unlock('reduced');
+    var ms = Object.keys(s.mates);
+    if (ms.length >= 6 && ms.every(function (m) { return s.mates[m].aff >= 60; })) unlock('all_mates');
     if (s.stats.mouth >= 100) unlock('mouth100');
     if (s.grade <= 3) unlock('grade3');
     if (s.totalEarned >= 1000) unlock('rich');
@@ -511,10 +740,14 @@
 
   function nextMonth(s) {
     if (s.phase !== 'summary') throw new Error('還沒結算');
-    s.month++;
-    if (s.month > CFG.DEMO_LAST_MONTH) {
-      s.phase = 'demoEnd';
-      return;
+    if (s.out) {
+      if (s.flags.revoked || s.out.n >= CFG.OUT_MONTHS) { finish(s); return; }
+      s.month++;
+      s.out.n++;
+    } else {
+      s.month++;
+      if (s.parole.passed) release(s, 'parole');
+      else if (s.month > sentenceEnd(s)) release(s, 'full');
     }
     startMonth(s);
   }
@@ -547,7 +780,11 @@
 
   G.Engine = {
     CFG: CFG, LABELS: LABELS, GRADE_NAME: GRADE_NAME,
-    newState: newState, getChapter: getChapter, rand: rand,
+    newState: newState, getChapter: getChapter, chapterOf: chapterOf, rand: rand,
+    actionsOf: actionsOf, sentenceEnd: sentenceEnd, sentenceLeft: sentenceLeft,
+    paroleEligible: paroleEligible, paroleRate: paroleRate, scandalChance: scandalChance,
+    decideEnding: decideEnding, release: release,
+    textOf: textOf, finish: finish,
     checkReq: checkReq, canDoAction: canDoAction, actionFx: actionFx, minigameFor: minigameFor,
     submitActions: submitActions, doAction: doAction, skipRest: skipRest, resolveSick: resolveSick,
     currentEvent: currentEvent, choicesOf: choicesOf, choose: choose,

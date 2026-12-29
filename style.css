@@ -221,3 +221,9 @@ textarea { width: 100%; margin-top: 8px; background: #11131a; color: var(--text)
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01s !important; transition: none !important; }
 }
+
+/* 結局畫面 */
+.ending { text-align: center; padding: 6px 0 4px; }
+.ending small { color: var(--muted); letter-spacing: .3em; }
+.ending-name { font-size: 1.7rem; color: var(--accent); margin: 2px 0 6px; }
+.ending-desc { font-size: 1.02rem; }

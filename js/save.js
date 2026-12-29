@@ -7,7 +7,7 @@
  */
 (function (G) {
   'use strict';
-  var VERSION = 1;
+  var VERSION = 2;
   var PREFIX = 'dhdm_';
   var CODE_HEAD = 'DHDM';
 
@@ -29,7 +29,34 @@
   })();
 
   // 各版本升級函式：MIGRATIONS[n] 把 v=n 的存檔升到 v=n+1
-  var MIGRATIONS = {};
+  var MIGRATIONS = {
+    // v1（第一階段體驗版）→ v2：加上新室友、假釋、縮刑、出獄欄位；停在體驗版結尾的存檔直接接著玩第 7 個月
+    1: function (st) {
+      var D = G.GAME_DATA || {};
+      st.mates = st.mates || {};
+      Object.keys(D.characters || {}).forEach(function (id) {
+        var c = D.characters[id];
+        if (c.mate && !st.mates[id]) st.mates[id] = { aff: c.startAff || 30, arc: 0 };
+      });
+      st.parole = st.parole || { tries: 0, at: null, next: 26, passed: false };
+      st.reducedDays = st.reducedDays || 0;
+      st.counts = st.counts || { letters: 0, streams: 0, jobs: 0 };
+      st.letterMonths = st.letterMonths || [];
+      st.out = st.out || null;
+      st.ending = st.ending || null;
+      if (st.m && st.m.letters == null) st.m.letters = 0;
+      if (st.phase === 'demoEnd') {
+        st.phase = 'plan';
+        st.actions = [];
+        st.pending = [];
+        st.slots = st.isoNext ? 2 : 4;
+        st.isoNext = false;
+        st.report = null;
+        st.m = { talks: 0, studies: 0, work: 0, workBonus: 0, risk: 0, violated: false, earned: 0, letters: 0 };
+      }
+      return st;
+    }
+  };
 
   function migrate(state) {
     if (!state || typeof state !== 'object') throw new Error('存檔內容損毀');

@@ -24,6 +24,30 @@
       look: { skin: '#e7b98c', hair: '#eeeeee', hairStyle: 'short', outfit: '#8796a8', accent: '#ffffff', acc: 'towel', mouth: 'smile' },
       barks: ['今天的菜脯蛋，蛋太少、菜脯太鹹。', '少年仔，有泡麵記得找我。', '火候就是耐心，你們年輕人都太急。', '我當年一晚辦八十桌，手都沒抖。']
     },
+    kai: {
+      name: '小凱', role: '室友・前車手', mate: true, startAff: 40,
+      desc: '19 歲，被網路上的「高薪打工」騙去當車手。夢想是打職業電競，偶像是你（他說的）。',
+      look: { skin: '#f3cfa8', hair: '#3b2a20', hairStyle: 'messy', outfit: '#8796a8', accent: '#5fd08a', mouth: 'open' },
+      barks: ['冠軍！你那場決賽最後一波怎麼想的？', '我出去要打職業，你收我當徒弟啦。', '我真的以為那是打工……', '今天手速訓練：摺紙袋一百個！']
+    },
+    prof: {
+      name: '教授', role: '室友・前大學講師', mate: true, startAff: 20,
+      desc: '前大學講師，侵占研究經費。用字精準，看人像在改考卷。',
+      look: { skin: '#eac39c', hair: '#c9c9cf', hairStyle: 'short', outfit: '#8796a8', accent: '#6b8fb0', acc: 'glasses', mouth: 'flat' },
+      barks: ['你的錯字，比你的刑期還多。', '書是唯一不會被沒收的東西。', '嘴砲也是一種修辭，只是品質很差。', '圖書室安靜一點，謝謝。']
+    },
+    roach: {
+      name: '蟑螂', role: '室友・百事通', mate: true, startAff: 30,
+      desc: '累犯，進出監所像回老家。什麼消息都知道，什麼東西都弄得到——代價另計。',
+      look: { skin: '#e3b48a', hair: '#1b1b1f', hairStyle: 'slick', outfit: '#8796a8', accent: '#c0703a', mouth: 'smirk' },
+      barks: ['冠軍，要不要做個小生意？', '泡麵行情又漲了，你懂的。', '我在這裡比你在外面還吃得開。', '噓——主管來了。']
+    },
+    big: {
+      name: '大隻', role: '室友・前健身教練', mate: true, startAff: 25,
+      desc: '前健身教練，喝酒跟人打架進來的。話很少，運動場上沒人敢搶他的單槓。',
+      look: { skin: '#d9a77c', hair: '#202024', hairStyle: 'cap', outfit: '#8796a8', accent: '#d9534f', mouth: 'flat', brows: true },
+      barks: ['……', '核心要出力。', '你這體力，打電動都會喘吧。', '不要喝酒。我說真的。']
+    },
     guard: {
       name: '主管', role: '戒護人員',
       desc: '看過的嘴砲比你看過的實況還多。',
@@ -46,5 +70,15 @@
       name: '旁白', role: '', desc: '',
       look: null
     }
+  };
+
+  // 室友之間的結盟與衝突：跟某人打屁時，他的朋友好感 +2、死對頭 −2
+  D.relations = {
+    lao: { allies: ['prof'], enemies: ['roach'] },
+    bo: { allies: ['big'], enemies: ['roach'] },
+    kai: { allies: ['big'], enemies: ['roach'] },
+    prof: { allies: ['lao'], enemies: ['big'] },
+    roach: { allies: [], enemies: ['lao', 'bo', 'kai'] },
+    big: { allies: ['bo', 'kai'], enemies: ['prof'] }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

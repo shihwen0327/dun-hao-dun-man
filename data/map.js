@@ -80,6 +80,10 @@
     npcs: [
       { id: 'lao', x: 2, y: 5, range: 2, room: 'cell' },
       { id: 'bo', x: 6, y: 4, range: 2, room: 'cell' },
+      { id: 'kai', x: 4, y: 4, range: 2, room: 'cell' },
+      { id: 'prof', x: 14, y: 3, range: 2, room: 'library' },
+      { id: 'roach', x: 5, y: 14, range: 2, room: 'factory' },
+      { id: 'big', x: 4, y: 22, range: 2, room: 'yard' },
       { id: 'guard', x: 3, y: 9, patrol: [[3, 9], [16, 8], [12, 9], [6, 8]] }
     ],
     // 只看不做行動的物件說明

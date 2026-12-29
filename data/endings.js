@@ -1,4 +1,4 @@
-/* 結局與成就。結局判定條件在第二階段實作，第一階段只顯示圖鑑。 */
+/* 結局與成就。結局判定條件寫在 js/engine.js 的 decideEnding()。 */
 (function (G) {
   var D = (G.GAME_DATA = G.GAME_DATA || {});
 
@@ -21,6 +21,11 @@
     { id: 'chapter1', name: '撐過新收期', desc: '熬過前 6 個月。' },
     { id: 'mouth100', name: '嘴砲滿點', desc: '嘴砲值達到 100。' },
     { id: 'grade3', name: '升上第三級', desc: '累進處遇第一次升級。' },
-    { id: 'rich', name: '小資受刑人', desc: '勞作金累積超過 1,000 元。' }
+    { id: 'rich', name: '小資受刑人', desc: '勞作金累積超過 1,000 元。' },
+    { id: 'reduced', name: '越乖越短', desc: '靠累進處遇縮短了一個月刑期。' },
+    { id: 'parole_fail', name: '悛悔實據尚有不足', desc: '假釋被駁回過一次。' },
+    { id: 'parole_ok', name: '提前登出', desc: '假釋通過。' },
+    { id: 'scandal', name: '翻車現場', desc: '出獄後直播翻車。' },
+    { id: 'all_mates', name: '舍房之友', desc: '六位室友好感都達到 60。' }
   ];
 })(typeof window !== 'undefined' ? window : globalThis);

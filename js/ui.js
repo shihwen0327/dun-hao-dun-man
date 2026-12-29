@@ -35,7 +35,12 @@
     if (BAD_WHEN_UP[k]) return v > 0 ? 'down' : 'up';
     return v > 0 ? 'up' : 'down';
   }
-  function labelOf(k) { return k === 'risk' ? '違規風險%' : L[k]; }
+  function labelOf(k) {
+    var out = state && state.out;
+    if (k === 'risk') return out ? '翻車風險%' : '違規風險%';
+    if (k === 'money' && out) return '收入';
+    return L[k];
+  }
 
   /* 把變化量整理成清單：[{ label, v, cls }] */
   function deltaList(d) {
@@ -144,9 +149,17 @@
     $('btn-continue').disabled = !S.info('auto');
   }
 
+  /* 監所裡用 D.map，出獄後換成外面的地圖 D.mapOut */
+  var worldKind = null;
+  function curMap() { return state && state.out ? D.mapOut : D.map; }
   function ensureWorld() {
-    if (world || !G.World) return;
+    if (!G.World) return;
+    var kind = state && state.out ? 'out' : 'in';
+    if (world && worldKind === kind) return;
+    if (world) { world.destroy(); world = null; }
+    worldKind = kind;
     world = G.World.create($('world'), {
+      map: curMap(),
       joystick: $('joy'),
       onInteract: onInteract,
       onNear: function (t) {
@@ -184,10 +197,25 @@
 
   function renderHud() {
     var s = state, total = E.CFG.TOTAL_MONTHS;
-    var ch = E.getChapter(Math.min(s.month, total));
-    var remain = Math.max(0, total - s.month + 1);
-    var served = Math.min(100, ((s.month - 1) / total) * 100);
+    var ch = E.chapterOf(s);
+    var remain = E.sentenceLeft(s), end = E.sentenceEnd(s);
+    var served = Math.min(100, ((s.month - 1) / end) * 100);
     var need = E.CFG.GRADE_NEED[s.grade];
+    var bar;
+    if (s.out) {
+      var n = s.out.n, OM = E.CFG.OUT_MONTHS;
+      served = Math.min(100, ((n - 1) / OM) * 100);
+      bar = '<span class="sentence-text">復出第 <b>' + n + '</b> / ' + OM + ' 個月' +
+        (s.out.type === 'parole' ? '・保護管束中' : '') + '</span>';
+    } else {
+      bar = '<span class="sentence-text">剩餘刑期 <b>' + remain + '</b> / ' + end + ' 個月' +
+        (end < total ? '（縮刑 ' + (total - end) + '）' : '') + '</span>';
+    }
+    var tag1 = s.out
+      ? '<span class="tag ' + (s.out.scandals ? 'warn' : '') + '">🔥 翻車 ' + s.out.scandals + '/' + (s.out.type === 'parole' ? 2 : 3) + '</span>'
+      : '<span class="tag grade">' + E.GRADE_NAME[s.grade] + (need ? ' ' + s.gradePts + '/' + need : '') + '</span>';
+    var tag4 = s.out ? '' : '<span class="tag ' + (s.violations ? 'warn' : '') + '">⚠ 違規 ' + s.violations + '</span>';
+    if (!s.out && s.parole && s.parole.at != null) tag4 += '<span class="tag">⚖ 假釋審查中</span>';
     var stats = E.CFG.STAT_KEYS.map(function (k) {
       var v = s.stats[k];
       var low = (k === 'stamina' || k === 'mood') && v <= 20;
@@ -196,15 +224,12 @@
         '<span class="stat-val">' + v + '</span><i class="delta" data-delta="' + k + '"></i></div>';
     }).join('');
     $('hud').innerHTML =
-      '<div class="hud-top"><span class="hud-month">第 ' + Math.min(s.month, total) + ' 月</span>' +
-      '<div class="sentence"><div class="sentence-fill" style="width:' + served + '%"></div>' +
-      '<span class="sentence-text">剩餘刑期 <b>' + remain + '</b> / ' + total + ' 個月</span></div>' +
-      '<span class="hud-ch">第' + ch.id + '章</span></div>' +
-      '<div class="hud-row">' +
-      '<span class="tag grade">' + E.GRADE_NAME[s.grade] + (need ? ' ' + s.gradePts + '/' + need : '') + '</span>' +
+      '<div class="hud-top"><span class="hud-month">第 ' + s.month + ' 月</span>' +
+      '<div class="sentence"><div class="sentence-fill" style="width:' + served + '%"></div>' + bar + '</div>' +
+      '<span class="hud-ch" title="' + ch.name + '">第' + ch.id + '章</span></div>' +
+      '<div class="hud-row">' + tag1 +
       '<span class="tag">💰 <b>' + s.money + '</b>元<i class="delta" data-delta="money"></i></span>' +
-      '<span class="tag">📝 企劃 ' + s.plan + '<i class="delta" data-delta="plan"></i></span>' +
-      '<span class="tag ' + (s.violations ? 'warn' : '') + '">⚠ 違規 ' + s.violations + '</span></div>' +
+      '<span class="tag">📝 企劃 ' + s.plan + '<i class="delta" data-delta="plan"></i></span>' + tag4 + '</div>' +
       '<div id="stats">' + stats + '</div>';
   }
 
@@ -214,12 +239,12 @@
       if (i >= s.slots) { html += '<div class="slot locked"><small>' + SLOT_NAMES[i] + '</small>違規舍</div>'; continue; }
       var a = s.actions[i];
       if (a) {
-        var def = D.actions[a.id];
+        var def = E.actionsOf(s)[a.id] || { icon: '', name: a.id };
         var who = a.target ? '・' + D.characters[a.target].name : '';
-        html += '<div class="slot filled"><small>' + SLOT_NAMES[i] + '</small>' + def.icon + ' ' + def.name.replace('跟室友', '') + who + '</div>';
+        html += '<div class="slot filled"><small>' + SLOT_NAMES[i] + '</small>' + def.icon + ' ' + def.name.replace('跟室友', '').replace('找人', '') + who + '</div>';
       } else {
         var cur = s.phase === 'plan' && i === s.actions.length;
-        var txt = s.phase === 'sick' ? '病舍' : (s.phase === 'plan' ? (cur ? '現在' : '') : '—');
+        var txt = s.phase === 'sick' ? (s.out ? '休養' : '病舍') : (s.phase === 'plan' ? (cur ? '現在' : '') : '—');
         html += '<div class="slot empty' + (cur ? ' now' : '') + '"><small>' + SLOT_NAMES[i] + '</small>' + txt + '</div>';
       }
     }
@@ -247,7 +272,7 @@
       case 'sick': return renderSick();
       case 'events': return renderEvent();
       case 'summary': return renderSummary();
-      case 'demoEnd': return renderDemoEnd();
+      case 'ending': return renderEnding();
     }
   }
 
@@ -258,7 +283,9 @@
     setDialog(
       '<div class="hint"><p><b>' + SLOT_NAMES[s.actions.length] + '</b>・這個月還有 <b>' + left + '</b> 個行動。' +
       '走到發亮的地方或室友旁邊互動。</p>' + lock + near +
-      '<p class="note">工作台＝作業、書架＝讀書、籃框＝運動、床＝擺爛、書桌＝寫信／企劃、走廊盡頭＝合作社。</p>' +
+      (s.out
+        ? '<p class="note">電腦＝直播、收銀台＝打工、筆記＝企劃、籃框＝運動、床＝睡覺；Ken 哥、媽媽、椅子腿可以聊天。翻車太多次會出事。</p>'
+        : '<p class="note">工作台＝作業、書架＝讀書、籃框＝運動、床＝擺爛、書桌＝寫信／企劃、走廊盡頭＝合作社。室友在舍房、圖書室、工場、運動場。</p>') +
       '<div class="row-btns"><button class="btn sm" id="btn-skip">提早熄燈</button></div></div>'
     );
     $('btn-skip').onclick = function () {
@@ -271,14 +298,30 @@
     };
   }
 
+  var OUT_BARKS = {
+    ken: ['這個有流量！', '下一支影片標題我想好了，你聽聽看。', '墨鏡？這是我的工作服。'],
+    mom: ['有沒有吃飯？', '鄰居問我你在做什麼，我說你在「創業」。', '不要熬夜直播啦。'],
+    fan: ['我第一個抖內！說到做到！', '我把你的回信裱框了。', '你要加油，我會一直在。']
+  };
+  function relNote(id) {
+    var r = (D.relations || {})[id];
+    if (!r) return '';
+    var nm = function (a) { return a.map(function (m) { return D.characters[m].name; }).join('、'); };
+    return '\n' + (r.allies.length ? '（他的朋友：' + nm(r.allies) + '，好感會一起小加）' : '') +
+      (r.enemies.length ? '（他的死對頭：' + nm(r.enemies) + '，好感會小扣）' : '');
+  }
+
   /* 地圖互動 */
   function onInteract(t) {
     if (!state || busy()) return;
     if (t.kind === 'npc') {
       var c = D.characters[t.id];
-      if (state.mates[t.id]) {
+      if (state.out && D.outTalk[t.id]) {
+        ui.dialog = { type: 'confirm', act: { id: 'talk', target: t.id }, who: t.id, title: '找' + c.name + '聊聊',
+          text: '「' + pick(OUT_BARKS[t.id] || ['……']) + '」' };
+      } else if (!state.out && state.mates[t.id]) {
         ui.dialog = { type: 'confirm', act: { id: 'talk', target: t.id }, who: t.id, title: '跟' + c.name + '打屁',
-          text: '「' + pick(c.barks || ['……']) + '」' };
+          text: '「' + pick(c.barks || ['……']) + '」' + relNote(t.id) };
       } else {
         ui.dialog = { type: 'info', who: t.id, title: c.name, text: '「' + pick(c.barks || ['……']) + '」' };
       }
@@ -286,11 +329,13 @@
       var p = t.prop;
       if (p.shop) { openShop(); return; }
       if (p.info) {
-        ui.dialog = { type: 'info', who: 'sys', title: p.label, text: D.map.infos[p.info] || '' };
+        ui.dialog = { type: 'info', who: 'sys', title: p.label, text: (curMap().infos || {})[p.info] || '' };
       } else if (p.act) {
-        var a = D.actions[p.act];
+        var a = E.actionsOf(state)[p.act];
+        if (!a) return;
         var title = a.icon + ' ' + a.name;
         if (p.act === 'work' && state.workshop) title += '（' + D.workshops[state.workshop].name + '）';
+        if (p.act === 'stream') title += '（翻車機率約 ' + Math.round(E.scandalChance(state) + 3) + '%／月）';
         ui.dialog = { type: 'confirm', act: { id: p.act }, who: 'ayi', title: title, text: a.hint };
       }
     }
@@ -393,7 +438,7 @@
         (ch.ok ? '' : '<small class="lock">🔒 ' + esc(ch.reason) + '</small>') + '</button>';
     }).join('');
     setDialog(head(ev.who, ev.title, c.name + '・' + counter) +
-      '<div class="ev-text">' + paras(ev.text) + '</div><div class="choices">' + choices + '</div>', true);
+      '<div class="ev-text">' + paras(E.textOf(state, ev)) + '</div><div class="choices">' + choices + '</div>', true);
     each($('dialog'), '[data-c]', function (b) {
       b.onclick = function () {
         var r = E.choose(state, +b.dataset.c);
@@ -406,7 +451,9 @@
   }
 
   function renderSummary() {
-    var r = state.report, sc = r.scores;
+    var r = state.report;
+    if (r.out) return renderSummaryOut(r);
+    var sc = r.scores;
     var gradeLine = r.promoted
       ? '<p class="big good">🎉 升上' + E.GRADE_NAME[r.grade] + '！</p>'
       : '<p>累進進度：' + E.GRADE_NAME[r.grade] + (r.need ? '（' + r.gradePts + '/' + r.need + '）' : '（最高級）') + '</p>';
@@ -420,7 +467,9 @@
     setDialog('<h2>第 ' + r.month + ' 月・月底結算</h2>' +
       '<p>勞作金收入：<b>' + r.earned + '</b> 元</p>' + viol +
       '<div class="score"><span>教化 ' + sc.edu + '/4</span><span>作業 ' + sc.work + '/4</span><span>操行 ' + sc.conduct + '/4</span><b>＝ ' + sc.total + ' 分</b></div>' +
-      gradeLine + '<p class="sub">每月自然變化：</p>' + fmtDeltas(r.decay) +
+      gradeLine + (r.reduced ? '<p class="good">⏳ 縮短刑期 ' + r.reduced + ' 天（累計 ' + state.reducedDays + ' 天，每 30 天少蹲一個月）</p>' : '') +
+      (state.parole.passed ? '<p class="big good">🔓 假釋通過，下個月出獄！</p>' : '') +
+      '<p class="sub">每月自然變化：</p>' + fmtDeltas(r.decay) +
       (r.sick ? '<p class="bad">🚑 撐不住了，下個月要進病舍（行動作廢）。</p>' : '') + ach +
       '<button class="btn primary wide" id="btn-month">進入下個月</button>', true);
     if (r.newAch && r.newAch.length && !r._metaSaved) {
@@ -428,24 +477,65 @@
       r._metaSaved = true;
       autosave();
     }
+    bindNextMonth();
+  }
+
+  function bindNextMonth() {
     $('btn-month').onclick = function () {
+      var wasOut = !!state.out;
       E.nextMonth(state);
       autosave();
+      if (state.out && !wasOut) {
+        ensureWorld();
+        world.start();
+        world.resize();
+        toast('出獄了！');
+      }
       if (world) world.resetPlayer();
       render();
       if (state.phase === 'plan') toast('第 ' + state.month + ' 月開始');
     };
   }
 
-  function renderDemoEnd() {
+  function renderSummaryOut(r) {
+    var lim = state.out.type === 'parole' ? 2 : 3;
+    var sc = r.scandal
+      ? '<p class="bad">🔥 翻車了（機率 ' + r.riskPct + '%）：粉絲和心情大跌。累計 ' + state.out.scandals + '/' + lim + '</p>' + fmtDeltas(r.scandalFx)
+      : '<p class="good">✔ 本月沒有翻車（機率 ' + r.riskPct + '%）</p>';
+    var ach = (r.newAch || []).map(function (id) {
+      var a = D.achievements.filter(function (x) { return x.id === id; })[0];
+      return '<p class="ach">🏆 成就解鎖：' + esc(a.name) + '</p>';
+    }).join('');
+    var last = r.revoked || r.outN >= E.CFG.OUT_MONTHS;
+    setDialog('<h2>復出第 ' + r.outN + ' 個月・月底</h2>' +
+      '<p>收入：<b>' + r.earned + '</b> 元</p>' + sc +
+      (r.revoked ? '<p class="big bad">' + (state.out.type === 'parole' ? '⛓ 假釋被撤銷了。' : '💥 沒有人再相信你了。') + '</p>' : '') +
+      '<p class="sub">每月自然變化：</p>' + fmtDeltas(r.decay) +
+      (r.sick ? '<p class="bad">🚑 撐不住了，下個月要躺著休養（行動作廢）。</p>' : '') + ach +
+      '<button class="btn primary wide" id="btn-month">' + (last ? '看結局' : '進入下個月') + '</button>', true);
+    if (r.newAch && r.newAch.length && !r._metaSaved) {
+      S.unlockAchievements(r.newAch);
+      r._metaSaved = true;
+      autosave();
+    }
+    bindNextMonth();
+  }
+
+  function renderEnding() {
     var s = state;
-    setDialog('<h2>第一章「新收適應」結束</h2>' +
-      '<p>這是第一階段體驗版，到第 6 個月為止。之後的章節、假釋、復出篇與結局會在下一階段補上。</p>' +
-      '<div class="score"><span>級別 ' + E.GRADE_NAME[s.grade] + '</span><span>違規 ' + s.violations + ' 次</span>' +
-      '<span>病舍 ' + s.sickCount + ' 次</span><span>勞作金累計 ' + s.totalEarned + ' 元</span></div>' +
-      '<p>工場：' + (s.workshop ? D.workshops[s.workshop].name : '—') + '｜作業成績 ' + E.workAvg(s) + '｜企劃 ' + s.plan + '</p>' +
-      '<p>老董好感 ' + s.mates.lao.aff + '｜阿伯好感 ' + s.mates.bo.aff + '</p>' +
-      '<div class="row-btns"><button class="btn" id="btn-title">回標題</button><button class="btn primary" id="btn-again">再玩一次</button></div>', true);
+    var e = D.endings.filter(function (x) { return x.id === s.ending; })[0] || { name: s.ending, desc: '' };
+    if (!s._endSaved) { S.unlockEnding(s.ending); s._endSaved = true; autosave(); }
+    var mates = Object.keys(s.mates).map(function (m) { return D.characters[m].name + ' ' + s.mates[m].aff; }).join('｜');
+    var how = s.out.type === 'parole' ? '第 ' + s.out.from + ' 個月假釋出獄' : '刑期期滿（第 ' + s.out.from + ' 個月）出獄';
+    setDialog('<div class="ending"><small>結局</small><h2 class="ending-name">' + esc(e.name) + '</h2>' +
+      '<p class="ending-desc">' + esc(e.desc) + '</p></div>' +
+      '<div class="score"><span>' + how + '</span><span>級別 ' + E.GRADE_NAME[s.grade] + '</span><span>違規 ' + s.violations + ' 次</span>' +
+      '<span>假釋提報 ' + s.parole.tries + ' 次</span><span>病舍 ' + s.sickCount + ' 次</span><span>翻車 ' + s.out.scandals + ' 次</span></div>' +
+      '<p>粉絲 ' + s.stats.fans + '｜教化 ' + s.stats.edu + '｜嘴砲 ' + s.stats.mouth + '｜企劃 ' + s.plan + '｜勞作金累計 ' + s.totalEarned + ' 元</p>' +
+      '<p class="note">' + esc(mates) + '</p>' +
+      '<div class="row-btns"><button class="btn" id="btn-gal">結局圖鑑</button><button class="btn" id="btn-title">回標題</button>' +
+      '<button class="btn primary" id="btn-again">再玩一次</button></div>', true);
+    $('btn-gal').onclick = openGallery;
     $('btn-title').onclick = showTitle;
     $('btn-again').onclick = function () { S.countRun(); startGame(E.newState()); };
   }
@@ -488,7 +578,8 @@
         '<small class="desc">' + esc(c.desc) + '</small>' +
         '<div class="bar small"><span class="fill" style="width:' + a + '%"></span></div><small>好感 ' + a + '</small></div></div>';
     }).join('');
-    openModal('<h2>室友</h2>' + rows + '<p class="note">在地圖上走到室友旁邊按「互動」就能打屁。其他室友會在下一階段入住。</p>');
+    var rel = '<p class="note">結盟：老董＋教授、阿伯＋大隻、小凱＋大隻。死對頭：蟑螂 vs 老董／阿伯／小凱、大隻 vs 教授。跟一個人打屁，他的朋友好感 +2、死對頭 −2。</p>';
+    openModal('<h2>室友</h2>' + rows + rel + '<p class="note">在地圖上走到室友旁邊按「互動」就能打屁。' + (state && state.out ? '（你已經出獄了，好感保留著。）' : '') + '</p>');
   }
 
   function openLog() {
@@ -580,6 +671,8 @@
       '移動：電腦用方向鍵或 WASD；手機用左下角搖桿，或直接點地圖上的位置。\n' +
       '互動：靠近發亮的地方或室友，按「互動」（電腦也可以按空白鍵）。點物件或人物，阿椅會自己走過去。\n' +
       '每個月有 4 個行動（上午、下午、傍晚、晚上），做完就熄燈，接著發生 1～2 個事件，然後月底結算。\n' +
+      '累進處遇從第四級往第一級升，三級以上每月會縮短幾天刑期（越乖越短）。刑期過半、二級以上就能提報假釋，駁回要等 4 個月再送。\n' +
+      '出獄後換到外面的地圖，玩 6 個月復出：直播賺粉絲但可能翻車，假釋期間翻車 2 次會被撤銷假釋。最後依你的狀態決定結局。\n' +
       '工作台＝工場作業、書架＝讀書、籃框／單槓＝運動、床＝擺爛、書桌＝寫信／寫企劃、室友＝打屁、走廊盡頭＝合作社（不花行動）。\n' +
       '體力或心情歸零會進病舍，下個月行動作廢。\n' +
       '嘴砲值高會解鎖好笑的選項，但違規機率也會變高。\n' +

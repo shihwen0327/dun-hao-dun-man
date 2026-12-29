@@ -51,7 +51,7 @@
   function create(canvas, opts) {
     opts = opts || {};
     var D = G.GAME_DATA || {};
-    var M = D.map;
+    var M = opts.map || D.map; // 可指定地圖（出獄後用 D.mapOut）
     var CH = D.characters || {};
     if (!M) throw new Error('World: 找不到 GAME_DATA.map');
 
