@@ -79,11 +79,29 @@
         }
       });
     })();
+    // ---------- 活動區域（真實作息：每個時段只能待在一區） ----------
+    var area = null;   // { rects: [{x,y,w,h}], spawn: {x,y} }；null＝不限制
+    var escort = null; // 主管帶隊中：{ done, cfg, timer }
+    function inArea(tx, ty) {
+      if (!area) return true;
+      for (var i = 0; i < area.rects.length; i++) {
+        var r = area.rects[i];
+        if (tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h) return true;
+      }
+      return false;
+    }
     function isBlocked(tx, ty) {
       if (tx < 0 || ty < 0 || tx >= GW || ty >= GH) return true;
-      return blocked[ty * GW + tx] === 1;
+      if (blocked[ty * GW + tx] === 1) return true;
+      return !escort && !inArea(tx, ty);
     }
-    var interactables = (M.props || []).filter(function (p) { return p.act || p.info || p.shop; });
+    var allInteractables = (M.props || []).filter(function (p) { return p.act || p.info || p.shop; });
+    var interactables = allInteractables;
+    function propInArea(p) {
+      for (var yy = p.y; yy < p.y + p.h; yy++) for (var xx = p.x; xx < p.x + p.w; xx++) if (inArea(xx, yy)) return true;
+      // 掛在牆上的物件：只要貼著區域邊緣就算
+      return p.onWall && (inArea(p.x, p.y + 1) || inArea(p.x, p.y - 1));
+    }
     function roomOf(id) {
       var rs = M.rooms || [];
       for (var i = 0; i < rs.length; i++) if (rs[i].id === id) return rs[i];
@@ -185,7 +203,7 @@
     var staticLayer = null, staticScale = 1, staticKey = '';
     var time = 0;
 
-    var npcs = (M.npcs || []).map(function (n) {
+    function makeNpc(n) {
       return {
         id: n.id, def: n,
         x: n.x * T + T / 2, y: n.y * T + T / 2,
@@ -193,7 +211,8 @@
         pts: null, idle: rand(0.5, 2.5), patrolIdx: 0,
         bubble: null, barkCd: rand(1, 4), hold: 0
       };
-    });
+    }
+    var npcs = (M.npcs || []).map(makeNpc);
     function npcById(id) { for (var i = 0; i < npcs.length; i++) if (npcs[i].id === id) return npcs[i]; return null; }
     function charName(id) { return (CH[id] && CH[id].name) || id; }
 
@@ -694,9 +713,10 @@
         path = null;
         player.dir = dirFrom(ix, iy, player.dir);
         moved = moveBy(ix * spd, iy * spd);
-      } else if (!locked && path) {
+      } else if ((!locked || escort) && path) {
         moved = followPath(spd, dt);
       }
+      if (escort && !path) finishEscort();
       player.walking = moved > 0.05;
       if (player.walking) player.phase += moved * 0.22;
 
@@ -830,6 +850,42 @@
       else n.idle = rand(1, 2);
     }
 
+    // ---------- 區域切換 ----------
+    function roomsToRects(ids) {
+      return (ids || []).map(function (id) { var r = roomOf(id); return r ? { x: r.x, y: r.y, w: r.w, h: r.h } : null; })
+        .filter(Boolean);
+    }
+    function applyArea(cfg) {
+      if (!cfg) { area = null; interactables = allInteractables; return; }
+      area = { rects: roomsToRects(cfg.rooms), spawn: cfg.spawn || null };
+      interactables = allInteractables.filter(propInArea);
+      if (cfg.npcs) {
+        npcs.length = 0;
+        cfg.npcs.forEach(function (n) { npcs.push(makeNpc(n)); });
+      }
+      if (view.cssW && !running) draw();
+    }
+    function placeAtSpawn() {
+      if (!area || !area.spawn) return;
+      player.x = area.spawn.x * T + T / 2;
+      player.y = area.spawn.y * T + T / 2;
+      player.dir = 'down';
+      player.walking = false;
+      path = null;
+      clampCam(true);
+    }
+    function finishEscort() {
+      if (!escort) return;
+      var e = escort;
+      escort = null;
+      clearTimeout(e.timer);
+      path = null;
+      applyArea(e.cfg);
+      placeAtSpawn();
+      computeNear();
+      if (e.done) { try { e.done(); } catch (err) { console.error(err); } }
+    }
+
     // ---------- 繪製 ----------
     function draw() {
       if (!view.cssW || !staticLayer) return;
@@ -851,6 +907,15 @@
           (x0 - cx) * zd, (y0 - cy) * zd, (x1 - x0) * zd, (y1 - y0) * zd);
       }
       ctx.setTransform(zd, 0, 0, zd, -cx * zd, -cy * zd);
+
+      // 不能去的區域蓋一層暗色
+      if (area && !escort) {
+        ctx.fillStyle = 'rgba(10,12,20,0.55)';
+        ctx.beginPath();
+        ctx.rect(0, 0, MAPW, MAPH);
+        area.rects.forEach(function (r) { ctx.rect(r.x * T + r.w * T, r.y * T, -r.w * T, r.h * T); });
+        ctx.fill('evenodd');
+      }
 
       // 點擊位置提示
       if (tapMark) {
@@ -1041,13 +1106,30 @@
         locked = !!v;
         if (locked) {
           keys = {};
-          path = null;
+          if (!escort) path = null; // 帶隊走路中不要打斷
           joyRelease();
           player.walking = false;
         }
       },
       isLocked: function () { return locked; },
+      /* 設定活動區域：cfg = { rooms: ['cell'], spawn: {x,y}, npcs: [...] }，teleport=true 直接把人放到定點 */
+      setArea: function (cfg, teleport) { applyArea(cfg); if (teleport !== false) placeAtSpawn(); computeNear(); },
+      /* 主管帶隊走到下一個區域，走到了才換成新區域，然後呼叫 done */
+      escortTo: function (cfg, done) {
+        if (escort) finishEscort();
+        var rects = roomsToRects(cfg.rooms);
+        var stx = Math.floor(player.x / T), sty = Math.floor(player.y / T);
+        var already = rects.some(function (r) { return stx >= r.x && stx < r.x + r.w && sty >= r.y && sty < r.y + r.h; });
+        if (already || !cfg.spawn) { applyArea(cfg); computeNear(); if (done) done(); return; }
+        escort = { done: done, cfg: cfg };
+        nearTarget = null;
+        if (!startPathTo([[cfg.spawn.x, cfg.spawn.y]], null)) { finishEscort(); return; }
+        // 畫面在背景時動畫會變慢：最多等 6 秒就直接到
+        escort.timer = setTimeout(finishEscort, 6000);
+      },
+      isEscorting: function () { return !!escort; },
       resetPlayer: function () {
+        if (area && area.spawn) { placeAtSpawn(); path = null; keys = {}; clampCam(true); computeNear(); return; }
         player.x = spawnX; player.y = spawnY; player.dir = 'down'; player.walking = false;
         path = null; keys = {};
         clampCam(true);

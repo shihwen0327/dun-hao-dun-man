@@ -26,6 +26,8 @@
     { id: 'parole_fail', name: '悛悔實據尚有不足', desc: '假釋被駁回過一次。' },
     { id: 'parole_ok', name: '提前登出', desc: '假釋通過。' },
     { id: 'scandal', name: '翻車現場', desc: '出獄後直播翻車。' },
-    { id: 'all_mates', name: '舍房之友', desc: '六位室友好感都達到 60。' }
+    { id: 'all_mates', name: '舍房之友', desc: '六位室友好感都達到 60。' },
+    { id: 'farm', name: '下田囉', desc: '入選外役監。' },
+    { id: 'tour', name: '監所巡迴演出', desc: '被移監 3 次以上。' }
   ];
 })(typeof window !== 'undefined' ? window : globalThis);

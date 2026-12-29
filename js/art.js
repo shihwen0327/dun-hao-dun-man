@@ -647,6 +647,19 @@
       ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3.2; ctx.stroke();
       ctx.strokeStyle = '#ef7d2b'; ctx.lineWidth = 1.8; ctx.stroke();
     },
+    crop: function (ctx, X, Y, W, H) {
+      // 一畦菜：土堆加一排葉子
+      box(ctx, X + 1, Y + 6, W - 2, H - 9, 6, '#8a6a45');
+      box(ctx, X + 2, Y + 6, W - 4, 5, 4, '#a07d54', false);
+      var n = Math.max(2, Math.round(W / 16));
+      for (var i = 0; i < n; i++) {
+        var cx = X + (i + 0.5) * (W / n), cy = Y + H / 2 + 1;
+        ell(ctx, cx - 4, cy, 5, 3.5, '#5f9e4a');
+        ell(ctx, cx + 4, cy, 5, 3.5, '#5f9e4a');
+        ell(ctx, cx, cy - 4, 5, 4, '#7cbf5e');
+        ell(ctx, cx - 1.5, cy - 5.5, 2, 1, SHINE, false);
+      }
+    },
     pullup: function (ctx, X, Y, W, H) {
       var p1 = X + 6, p2 = X + W - 6;
       ell(ctx, p1, Y + H - 4, 5, 2, 'rgba(0,0,0,0.18)', false);

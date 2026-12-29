@@ -126,7 +126,33 @@
   }
 
   /* 有對話、視窗或不是行動階段時，地圖不能動 */
-  function busy() { return !state || state.phase !== 'plan' || ui.dialog != null || modalOpen(); }
+  function busy() { return !state || state.phase !== 'plan' || ui.dialog != null || modalOpen() || escorting(); }
+  function escorting() { return !!(world && world.isEscorting && world.isEscorting()); }
+  function slotName(i) {
+    var sc = state && E.scheduleOf(state);
+    return (sc && sc[i] && sc[i].name) || SLOT_NAMES[i] || '';
+  }
+  function areaName(area) {
+    if (!area) return '';
+    var r = (curMap().rooms || []).filter(function (x) { return x.id === area.rooms[0]; })[0];
+    return r ? r.name : '';
+  }
+
+  /* 依作息把阿椅限制在這個時段的區域；換時段時由主管帶隊走過去 */
+  function syncArea(teleport) {
+    if (!world || !state || state.out) { if (world && world.setArea) world.setArea(null, false); ui.areaKey = null; return; }
+    if (state.phase !== 'plan' && !teleport) return;
+    var slot = E.slotNow(state), area = E.areaOf(state, slot);
+    var key = (state.prison || 'main') + ':' + (state.iso ? 'iso:' : '') + (slot ? slot.area : '');
+    if (key === ui.areaKey && !teleport) return;
+    var first = !ui.areaKey || teleport;
+    ui.areaKey = key;
+    if (!area) { world.setArea(null, false); return; }
+    if (first) { world.setArea(area, true); return; }
+    toast('主管帶隊：' + slot.name + '，前往' + areaName(area));
+    world.escortTo(area, function () { render(); });
+    syncLock();
+  }
   function syncLock() {
     if (world) world.setLocked(busy());
     var st = $('stage');
@@ -151,13 +177,18 @@
 
   /* 監所裡用 D.map，出獄後換成外面的地圖 D.mapOut */
   var worldKind = null;
-  function curMap() { return state && state.out ? D.mapOut : D.map; }
+  function curMap() {
+    if (state && state.out) return D.mapOut;
+    var p = state && E.prisonOf(state);
+    return (p && D[p.map]) || D.map;
+  }
   function ensureWorld() {
     if (!G.World) return;
-    var kind = state && state.out ? 'out' : 'in';
+    var kind = state && state.out ? 'out' : 'in:' + ((state && state.prison) || 'main');
     if (world && worldKind === kind) return;
     if (world) { world.destroy(); world = null; }
     worldKind = kind;
+    ui.areaKey = null;
     world = G.World.create($('world'), {
       map: curMap(),
       joystick: $('joy'),
@@ -175,9 +206,11 @@
     ui = { dialog: null, near: null };
     $('title-screen').classList.add('hidden');
     $('game').classList.remove('hidden');
+    worldKind = null;
     ensureWorld();
     if (world) {
-      world.setWorkshop(state.workshop);
+      world.setWorkshop(E.workshopOf(state));
+      syncArea(true);
       world.resetPlayer();
       world.start();
       world.resize();
@@ -189,6 +222,7 @@
   /* ───── 主畫面 ───── */
   function render() {
     if (!state) return;
+    syncArea(false);
     renderHud();
     renderSlots();
     renderDialog();
@@ -214,7 +248,8 @@
     var tag1 = s.out
       ? '<span class="tag ' + (s.out.scandals ? 'warn' : '') + '">🔥 翻車 ' + s.out.scandals + '/' + (s.out.type === 'parole' ? 2 : 3) + '</span>'
       : '<span class="tag grade">' + E.GRADE_NAME[s.grade] + (need ? ' ' + s.gradePts + '/' + need : '') + '</span>';
-    var tag4 = s.out ? '' : '<span class="tag ' + (s.violations ? 'warn' : '') + '">⚠ 違規 ' + s.violations + '</span>';
+    var pr = E.prisonOf(s);
+    var tag4 = s.out ? '' : '<span class="tag">🏢 ' + esc(pr ? pr.short : '') + '</span><span class="tag ' + (s.violations ? 'warn' : '') + '">⚠ 違規 ' + s.violations + '</span>';
     if (!s.out && s.parole && s.parole.at != null) tag4 += '<span class="tag">⚖ 假釋審查中</span>';
     var stats = E.CFG.STAT_KEYS.map(function (k) {
       var v = s.stats[k];
@@ -236,16 +271,18 @@
   function renderSlots() {
     var s = state, html = '';
     for (var i = 0; i < E.CFG.SLOTS; i++) {
-      if (i >= s.slots) { html += '<div class="slot locked"><small>' + SLOT_NAMES[i] + '</small>違規舍</div>'; continue; }
+      if (i >= s.slots) { html += '<div class="slot locked"><small>—</small>違規舍</div>'; continue; }
       var a = s.actions[i];
       if (a) {
         var def = E.actionsOf(s)[a.id] || { icon: '', name: a.id };
         var who = a.target ? '・' + D.characters[a.target].name : '';
-        html += '<div class="slot filled"><small>' + SLOT_NAMES[i] + '</small>' + def.icon + ' ' + def.name.replace('跟室友', '').replace('找人', '') + who + '</div>';
+        html += '<div class="slot filled"><small>' + slotName(i) + '</small>' + def.icon + ' ' + def.name.replace('跟室友', '').replace('找人', '') + who + '</div>';
       } else {
         var cur = s.phase === 'plan' && i === s.actions.length;
         var txt = s.phase === 'sick' ? (s.out ? '休養' : '病舍') : (s.phase === 'plan' ? (cur ? '現在' : '') : '—');
-        html += '<div class="slot empty' + (cur ? ' now' : '') + '"><small>' + SLOT_NAMES[i] + '</small>' + txt + '</div>';
+        var sc = E.scheduleOf(s), sl = sc && sc[i];
+        if (s.phase === 'plan' && !cur && sl) txt = areaName(E.areaOf(s, sl));
+        html += '<div class="slot empty' + (cur ? ' now' : '') + '"><small>' + slotName(i) + '</small>' + txt + '</div>';
       }
     }
     $('slots').innerHTML = html;
@@ -279,17 +316,30 @@
   function renderHint() {
     var s = state, left = s.slots - s.actions.length;
     var near = ui.near ? '<p class="near">👉 靠近：<b>' + esc(ui.near.label) + '</b>　按「互動」</p>' : '';
-    var lock = s.slots < E.CFG.SLOTS ? '<p class="note warn">你在違規舍，這個月只有 ' + s.slots + ' 個行動。</p>' : '';
+    var lock = s.iso ? '<p class="note warn">你在違規舍，這個月只有 ' + s.slots + ' 個時段，一個人關在房裡。</p>' : '';
+    var slot = E.slotNow(s);
+    var head1, note;
+    if (s.out) {
+      head1 = '<p><b>' + SLOT_NAMES[s.actions.length] + '</b>・這個月還有 <b>' + left + '</b> 個行動。走到發亮的地方或人旁邊互動。</p>';
+      note = '<p class="note">電腦＝直播、收銀台＝打工、筆記＝企劃、籃框＝運動、床＝睡覺；Ken 哥、媽媽、椅子腿可以聊天。翻車太多次會出事。</p>';
+    } else {
+      var acts = slot.acts.map(function (id) {
+        var a = D.actions[id];
+        if (id === 'work') return a.icon + D.workshops[E.workshopOf(s)].name;
+        return a ? a.icon + a.name : id;
+      }).join('、');
+      head1 = '<p><b>' + slot.name + '</b> <small>' + slot.time + '</small>・在<b>' + areaName(E.areaOf(s)) + '</b>。還有 <b>' + left + '</b> 個時段。</p>';
+      note = '<p class="note">這個時段能做：' + acts + '。' + (slot.talkRisk ? '作業時間聊天比較容易被記違規。' : '') +
+        '時間到了主管會帶隊換地方，暗掉的區域現在不能去。</p>';
+    }
     setDialog(
-      '<div class="hint"><p><b>' + SLOT_NAMES[s.actions.length] + '</b>・這個月還有 <b>' + left + '</b> 個行動。' +
-      '走到發亮的地方或室友旁邊互動。</p>' + lock + near +
-      (s.out
-        ? '<p class="note">電腦＝直播、收銀台＝打工、筆記＝企劃、籃框＝運動、床＝睡覺；Ken 哥、媽媽、椅子腿可以聊天。翻車太多次會出事。</p>'
-        : '<p class="note">工作台＝作業、書架＝讀書、籃框＝運動、床＝擺爛、書桌＝寫信／企劃、走廊盡頭＝合作社。室友在舍房、圖書室、工場、運動場。</p>') +
-      '<div class="row-btns"><button class="btn sm" id="btn-skip">提早熄燈</button></div></div>'
+      '<div class="hint">' + head1 + lock + near + note +
+      '<div class="row-btns"><button class="btn sm" id="btn-skip">' + (s.out ? '提早休息' : '照表操課') + '</button></div></div>'
     );
     $('btn-skip').onclick = function () {
-      confirmBox('剩下的 ' + left + ' 個行動會作廢，直接進入這個月的事件。', '熄燈', function () {
+      var msg = s.out ? '剩下的 ' + left + ' 個行動會作廢，直接進入這個月的事件。'
+        : '剩下的 ' + left + ' 個時段照作息走：上工就作業、放封就散步、晚上就睡覺。';
+      confirmBox(msg, s.out ? '休息' : '照表操課', function () {
         E.skipRest(state);
         autosave();
         ui.dialog = { type: 'night' };
@@ -334,7 +384,7 @@
         var a = E.actionsOf(state)[p.act];
         if (!a) return;
         var title = a.icon + ' ' + a.name;
-        if (p.act === 'work' && state.workshop) title += '（' + D.workshops[state.workshop].name + '）';
+        if (p.act === 'work' && !state.out) title += '（' + D.workshops[E.workshopOf(state)].name + '）';
         if (p.act === 'stream') title += '（翻車機率約 ' + Math.round(E.scandalChance(state) + 3) + '%／月）';
         ui.dialog = { type: 'confirm', act: { id: p.act }, who: 'ayi', title: title, text: a.hint };
       }
@@ -361,11 +411,11 @@
       return;
     }
     if (dg.type === 'confirm') {
-      var can = E.canDoAction(state, dg.act.id);
+      var can = E.canDoAction(state, dg.act.id, dg.act.target);
       var preview = fmtDeltas(E.actionFx(state, dg.act));
       var mg = G.Minigames && E.minigameFor(state, dg.act.id);
       if (mg && !G.Minigames.has(mg)) mg = null;
-      setDialog(head(dg.who, dg.title, '用掉 1 個行動（' + SLOT_NAMES[state.actions.length] + '）') +
+      setDialog(head(dg.who, dg.title, '用掉 1 個時段（' + slotName(state.actions.length) + '）') +
         '<div class="ev-text">' + paras(dg.text) + '</div><p class="sub">一般效果：</p>' + preview +
         (mg ? '<p class="note">🎮 有小遊戲（15～30 秒）：表現好會加成，表現差會打折，也可以跳過。</p>' : '') +
         (can.ok ? '' : '<p class="note warn">' + esc(can.reason) + '</p>') +
@@ -392,7 +442,7 @@
     }
     if (dg.type === 'night') {
       setDialog(head('sys', '熄燈了', '第 ' + state.month + ' 月') +
-        '<div class="ev-text"><p>鐵門關上，日光燈一盞一盞熄掉。</p><p>這個月，還有一些事等著你。</p></div>' +
+        '<div class="ev-text"><p>' + (state.out ? '城市的燈還亮著，你躺回床上。' : '21:00 點名、就寢。鐵門關上，日光燈一盞一盞熄掉。') + '</p><p>這個月，還有一些事等著你。</p></div>' +
         '<button class="btn primary wide" id="btn-ok">看看這個月發生什麼事</button>');
       $('btn-ok').onclick = function () { ui.dialog = null; render(); };
       return;
@@ -402,7 +452,7 @@
         '<button class="btn primary wide" id="btn-ok">繼續</button>', true);
       $('btn-ok').onclick = function () {
         ui.dialog = null;
-        if (state.phase === 'plan' && world) { world.setWorkshop(state.workshop); }
+        if (state.phase === 'plan' && world) { world.setWorkshop(E.workshopOf(state)); }
         render();
       };
       return;
@@ -469,6 +519,7 @@
       '<div class="score"><span>教化 ' + sc.edu + '/4</span><span>作業 ' + sc.work + '/4</span><span>操行 ' + sc.conduct + '/4</span><b>＝ ' + sc.total + ' 分</b></div>' +
       gradeLine + (r.reduced ? '<p class="good">⏳ 縮短刑期 ' + r.reduced + ' 天（累計 ' + state.reducedDays + ' 天，每 30 天少蹲一個月）</p>' : '') +
       (state.parole.passed ? '<p class="big good">🔓 假釋通過，下個月出獄！</p>' : '') +
+      (r.transfer ? '<p class="big ' + (r.transfer === 'back' ? 'good' : 'bad') + '">📦 下個月移監：' + esc(E.REASON_NAME[r.transfer] || r.transfer) + '</p>' : '') +
       '<p class="sub">每月自然變化：</p>' + fmtDeltas(r.decay) +
       (r.sick ? '<p class="bad">🚑 撐不住了，下個月要進病舍（行動作廢）。</p>' : '') + ach +
       '<button class="btn primary wide" id="btn-month">進入下個月</button>', true);
@@ -482,16 +533,19 @@
 
   function bindNextMonth() {
     $('btn-month').onclick = function () {
-      var wasOut = !!state.out;
+      var wasOut = !!state.out, wasPrison = state.prison;
       E.nextMonth(state);
       autosave();
-      if (state.out && !wasOut) {
+      if ((state.out && !wasOut) || state.prison !== wasPrison) {
         ensureWorld();
+        world.setWorkshop(E.workshopOf(state));
         world.start();
         world.resize();
-        toast('出獄了！');
-      }
-      if (world) world.resetPlayer();
+        if (state.out && !wasOut) toast('出獄了！');
+        else toast('移監到' + E.prisonOf(state).name);
+        syncArea(true);
+        world.resetPlayer();
+      } else if (world && state.out) world.resetPlayer();
       render();
       if (state.phase === 'plan') toast('第 ' + state.month + ' 月開始');
     };
@@ -525,14 +579,20 @@
     var s = state;
     var e = D.endings.filter(function (x) { return x.id === s.ending; })[0] || { name: s.ending, desc: '' };
     if (!s._endSaved) { S.unlockEnding(s.ending); s._endSaved = true; autosave(); }
-    var mates = Object.keys(s.mates).map(function (m) { return D.characters[m].name + ' ' + s.mates[m].aff; }).join('｜');
+    var mates = Object.keys(s.mates).filter(function (m) {
+      var pr = D.characters[m].prison || 'main';
+      return pr === 'main' || s.flags['been_' + pr];
+    }).map(function (m) { return D.characters[m].name + ' ' + s.mates[m].aff; }).join('｜');
+    var trs = (s.tr && s.tr.history.length) ? '<p class="note">移監紀錄：' + s.tr.history.map(function (h) {
+      return '第' + h.m + '月→' + D.prisons[h.to].short;
+    }).join('、') + '</p>' : '';
     var how = s.out.type === 'parole' ? '第 ' + s.out.from + ' 個月假釋出獄' : '刑期期滿（第 ' + s.out.from + ' 個月）出獄';
     setDialog('<div class="ending"><small>結局</small><h2 class="ending-name">' + esc(e.name) + '</h2>' +
       '<p class="ending-desc">' + esc(e.desc) + '</p></div>' +
       '<div class="score"><span>' + how + '</span><span>級別 ' + E.GRADE_NAME[s.grade] + '</span><span>違規 ' + s.violations + ' 次</span>' +
       '<span>假釋提報 ' + s.parole.tries + ' 次</span><span>病舍 ' + s.sickCount + ' 次</span><span>翻車 ' + s.out.scandals + ' 次</span></div>' +
       '<p>粉絲 ' + s.stats.fans + '｜教化 ' + s.stats.edu + '｜嘴砲 ' + s.stats.mouth + '｜企劃 ' + s.plan + '｜勞作金累計 ' + s.totalEarned + ' 元</p>' +
-      '<p class="note">' + esc(mates) + '</p>' +
+      '<p class="note">' + esc(mates) + '</p>' + trs +
       '<div class="row-btns"><button class="btn" id="btn-gal">結局圖鑑</button><button class="btn" id="btn-title">回標題</button>' +
       '<button class="btn primary" id="btn-again">再玩一次</button></div>', true);
     $('btn-gal').onclick = openGallery;
@@ -572,14 +632,23 @@
   }
 
   function openMates() {
-    var rows = Object.keys(state.mates).map(function (m) {
-      var c = D.characters[m], a = state.mates[m].aff;
-      return '<div class="mate-row">' + face(m, 56) + '<div><b>' + c.name + '</b> <small>' + c.role + '</small>' +
-        '<small class="desc">' + esc(c.desc) + '</small>' +
-        '<div class="bar small"><span class="fill" style="width:' + a + '%"></span></div><small>好感 ' + a + '</small></div></div>';
+    var here = state.prison || 'main';
+    var met = function (m) { var pr = D.characters[m].prison || 'main'; return pr === 'main' || pr === here || state.flags['been_' + pr]; };
+    var order = Object.keys(D.prisons || { main: 1 });
+    var rows = order.map(function (pid) {
+      var list = Object.keys(state.mates).filter(function (m) { return (D.characters[m].prison || 'main') === pid && met(m); });
+      if (!list.length) return '';
+      var pr = D.prisons[pid];
+      return '<h3>' + esc(pr.name) + (pid === here && !state.out ? '（你在這裡）' : pid === 'main' ? '（寫信聯絡）' : '') + '</h3>' +
+        list.map(function (m) {
+          var c = D.characters[m], a = state.mates[m].aff;
+          return '<div class="mate-row">' + face(m, 56) + '<div><b>' + c.name + '</b> <small>' + c.role + '</small>' +
+            '<small class="desc">' + esc(c.desc) + '</small>' +
+            '<div class="bar small"><span class="fill" style="width:' + a + '%"></span></div><small>好感 ' + a + '</small></div></div>';
+        }).join('');
     }).join('');
     var rel = '<p class="note">結盟：老董＋教授、阿伯＋大隻、小凱＋大隻。死對頭：蟑螂 vs 老董／阿伯／小凱、大隻 vs 教授。跟一個人打屁，他的朋友好感 +2、死對頭 −2。</p>';
-    openModal('<h2>室友</h2>' + rows + rel + '<p class="note">在地圖上走到室友旁邊按「互動」就能打屁。' + (state && state.out ? '（你已經出獄了，好感保留著。）' : '') + '</p>');
+    openModal('<h2>室友</h2>' + rows + rel + '<p class="note">在地圖上走到室友旁邊按「互動」就能打屁（要在同一個區域）。不在同一間監所的室友，靠寫信延續。' + (state && state.out ? '（你已經出獄了，好感保留著。）' : '') + '</p>');
   }
 
   function openLog() {
@@ -670,10 +739,12 @@
     openModal('<h2>怎麼玩</h2>' + paras(
       '移動：電腦用方向鍵或 WASD；手機用左下角搖桿，或直接點地圖上的位置。\n' +
       '互動：靠近發亮的地方或室友，按「互動」（電腦也可以按空白鍵）。點物件或人物，阿椅會自己走過去。\n' +
-      '每個月有 4 個行動（上午、下午、傍晚、晚上），做完就熄燈，接著發生 1～2 個事件，然後月底結算。\n' +
+      '每個月照監所作息走 4 個時段：上午、下午在工場作業，傍晚放封到運動場，晚上回舍房。每個時段只能待在那一區、做那一區能做的事；時間到了主管會帶隊換地方。\n' +
+      '作業時間可以認真做、摸魚或偷聊天（比較容易被記違規）。晚上在舍房可以寫信、看借來的書、寫企劃、跟室友聊或睡覺。\n' +
+      '移監：違規一年內 3 次會被移到嚴管監所；監所太擠可能被機動移到東部（會客變少）；二級以上又沒違規可以申請外役監（縮刑更快，但違規就退回）。\n' +
       '累進處遇從第四級往第一級升，三級以上每月會縮短幾天刑期（越乖越短）。刑期過半、二級以上就能提報假釋，駁回要等 4 個月再送。\n' +
       '出獄後換到外面的地圖，玩 6 個月復出：直播賺粉絲但可能翻車，假釋期間翻車 2 次會被撤銷假釋。最後依你的狀態決定結局。\n' +
-      '工作台＝工場作業、書架＝讀書、籃框／單槓＝運動、床＝擺爛、書桌＝寫信／寫企劃、室友＝打屁、走廊盡頭＝合作社（不花行動）。\n' +
+      '工作台＝作業、角落＝摸魚、籃框／單槓＝運動、牆邊＝散步、床＝睡覺、書桌＝寫信／企劃、書＝讀書、室友＝打屁。合作社用下方按鈕填購物單（不花時段）。\n' +
       '體力或心情歸零會進病舍，下個月行動作廢。\n' +
       '嘴砲值高會解鎖好笑的選項，但違規機率也會變高。\n' +
       '綠字是增加、紅字是減少、黃字是「說不上好壞」（例如嘴砲值）。事件選項可以按數字鍵 1～4。'));

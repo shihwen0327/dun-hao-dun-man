@@ -6,7 +6,8 @@ const path = require('path');
 
 const root = path.join(__dirname, '..');
 const DATA = ['data/characters.js', 'data/items.js', 'data/events.js', 'data/events-mates.js', 'data/events-life.js',
-  'data/events-daily.js', 'data/events-out.js', 'data/endings.js', 'data/map.js', 'data/outside.js'];
+  'data/events-daily.js', 'data/events-out.js', 'data/events-transfer.js', 'data/events-prisons.js', 'data/endings.js',
+  'data/map.js', 'data/outside.js', 'data/prisons.js'].filter((f) => require('fs').existsSync(path.join(root, f)));
 DATA.concat(['js/engine.js', 'js/save.js']).forEach((f) => require(path.join(root, f)));
 const D = globalThis.GAME_DATA;
 const E = globalThis.Engine;
@@ -21,14 +22,14 @@ function playRandom(seed, stopAt) {
   while (s.phase !== 'ending' && guard++ < 2000) {
     if (stopAt && stopAt(s)) return s;
     if (s.phase === 'plan') {
-      const acts = [];
-      const ids = Object.keys(E.actionsOf(s));
-      for (let i = 0; i < s.slots; i++) {
-        const id = ids[Math.floor(E.rand(s) * ids.length)];
-        const pool = s.out ? OUT_TALK : MATES;
-        acts.push(id === 'talk' ? { id, target: pool[Math.floor(E.rand(s) * pool.length)] } : { id });
-      }
-      E.submitActions(s, acts);
+      // 一個時段一個時段做：只從這個時段能做的事裡挑
+      const slot = E.slotNow(s);
+      let ids = slot ? slot.acts.slice() : Object.keys(E.actionsOf(s));
+      const pool = E.talkTargets(s);
+      if (!pool.length) ids = ids.filter((x) => x !== 'talk');
+      const id = ids[Math.floor(E.rand(s) * ids.length)];
+      const r = E.doAction(s, id === 'talk' ? { id, target: pool[Math.floor(E.rand(s) * pool.length)] } : { id });
+      if (!r.ok) E.skipRest(s);
     } else if (s.phase === 'sick') {
       E.resolveSick(s);
     } else if (s.phase === 'events') {
@@ -74,7 +75,8 @@ test('內容量符合企劃：80+ 事件、20+ 連鎖、20 個可重複、6 室�
   assert.ok(D.events.length >= 80, '事件數 ' + D.events.length);
   assert.ok(chained.size >= 20, '連鎖後續事件數 ' + chained.size);
   assert.ok(D.events.filter((e) => e.repeat).length >= 20, '可重複事件數');
-  assert.strictEqual(MATES.length, 6);
+  assert.strictEqual(MATES.filter((m) => !D.characters[m].prison).length, 6, '原監 6 位室友');
+  ['far', 'strict', 'farm'].forEach((p) => assert.ok(MATES.filter((m) => D.characters[m].prison === p).length >= 2, p + ' 至少 2 位室友'));
   MATES.forEach((m) => assert.ok(D.events.filter((e) => e.id.startsWith(m + '_')).length >= 3, m + ' 要有 3 段劇情'));
   assert.ok(D.endings.length >= 8);
 });
@@ -86,16 +88,16 @@ test('角色都有外觀設定（旁白除外）', () => {
   });
 });
 
-test('一次做一個行動：做滿 4 個才進入事件', () => {
+test('一次做一個時段：上午下午作業、放封運動、晚上睡，做滿 4 個才進入事件', () => {
   const s = E.newState(21);
   E.choose(s, 0);
-  [3, 2, 1].forEach((left) => {
-    const r = E.doAction(s, { id: 'gym' });
-    assert.ok(r.ok);
+  [['work', 3], ['work', 2], ['gym', 1]].forEach(([id, left]) => {
+    const r = E.doAction(s, { id });
+    assert.ok(r.ok, id);
     assert.strictEqual(r.monthDone, false);
     assert.strictEqual(r.left, left);
   });
-  const last = E.doAction(s, { id: 'gym' });
+  const last = E.doAction(s, { id: 'sleep' });
   assert.strictEqual(last.monthDone, true);
   assert.strictEqual(s.phase, 'events');
   assert.strictEqual(E.doAction(s, { id: 'gym' }).ok, false);
@@ -104,16 +106,20 @@ test('一次做一個行動：做滿 4 個才進入事件', () => {
 test('一次做一個行動：打屁加好感、錢不夠不能寫信、體力不超過 100', () => {
   const s = E.newState(22);
   E.choose(s, 0);
-  s.mates.bo.aff = 30;
-  E.doAction(s, { id: 'talk', target: 'bo' });
-  assert.strictEqual(s.mates.bo.aff, 35);
+  // 上午在工場：阿伯不在這裡，小凱在
+  assert.strictEqual(E.doAction(s, { id: 'talk', target: 'bo' }).ok, false);
+  s.mates.kai.aff = 30;
+  E.doAction(s, { id: 'talk', target: 'kai' });
+  assert.strictEqual(s.mates.kai.aff, 35);
+  assert.strictEqual(s.m.risk, 4, '作業時間聊天比較容易被記');
+  E.doAction(s, { id: 'work' });
+  s.stats.stamina = 98;
+  assert.strictEqual(E.doAction(s, { id: 'gym' }).deltas.stamina, 2);
+  assert.strictEqual(s.stats.stamina, 100);
   s.money = 5;
   const r = E.doAction(s, { id: 'letter' });
   assert.strictEqual(r.ok, false);
   assert.strictEqual(s.money, 5);
-  s.stats.stamina = 98;
-  assert.strictEqual(E.doAction(s, { id: 'gym' }).deltas.stamina, 2);
-  assert.strictEqual(s.stats.stamina, 100);
 });
 
 test('小遊戲表現：很好加成、不太行打折、普通或跳過照一般', () => {
@@ -137,13 +143,15 @@ test('小遊戲表現：很好加成、不太行打折、普通或跳過照一�
   assert.strictEqual(E.minigameFor(f, 'work'), null);
 });
 
-test('提早熄燈：剩下的行動作廢，直接進事件', () => {
+test('照表操課：剩下的時段做預設的事；時段不對的行動不能做', () => {
   const s = E.newState(23);
   E.choose(s, 0);
-  E.doAction(s, { id: 'sleep' });
+  assert.strictEqual(E.doAction(s, { id: 'sleep' }).ok, false, '上午不能回去睡');
+  assert.strictEqual(E.doAction(s, { id: 'gym' }).ok, false, '上午不能去運動場');
+  E.doAction(s, { id: 'slack' });
   assert.strictEqual(E.skipRest(s), true);
   assert.strictEqual(s.phase, 'events');
-  assert.strictEqual(s.actions.length, 1);
+  assert.deepStrictEqual(s.actions.map((a) => a.id), ['slack', 'work', 'rest', 'sleep']);
   assert.strictEqual(E.skipRest(s), false);
 });
 
@@ -297,9 +305,11 @@ test('第一階段（v1）的存檔可以升級，接著玩第 7 個月', () => 
   delete s.mates.kai; delete s.mates.prof; delete s.mates.roach; delete s.mates.big;
   s.v = 1; s.month = 7; s.phase = 'demoEnd';
   const up = S.importCode(S.exportCode(s));
-  assert.strictEqual(up.v, 2);
+  assert.strictEqual(up.v, S.VERSION);
   assert.strictEqual(up.phase, 'plan');
   assert.ok(up.mates.kai && up.parole && up.counts);
+  assert.strictEqual(up.prison, 'main');
+  ['work', 'work', 'rest'].forEach((id) => E.doAction(up, { id }));
   E.doAction(up, { id: 'letter' });
   assert.strictEqual(up.counts.letters, 1);
 });
@@ -348,9 +358,15 @@ test('不存在的行動、錢不夠的寫信會被略過，不會當掉', () =>
   const s = E.newState(13);
   E.choose(s, 0);
   s.money = 15;
-  E.submitActions(s, [{ id: 'letter' }, { id: 'letter' }, { id: '亂入' }, { id: 'gym' }]);
-  assert.deepStrictEqual(s.actions.map((a) => a.id), ['letter', 'gym']);
-  assert.strictEqual(s.money, 5);
+  E.submitActions(s, [{ id: 'work' }, { id: '亂入' }, { id: 'work' }, { id: 'gym' }]);
+  assert.deepStrictEqual(s.actions.map((a) => a.id), ['work', 'work', 'gym']);
+  const t = E.newState(14);
+  E.choose(t, 0);
+  ['work', 'work', 'rest'].forEach((id) => E.doAction(t, { id }));
+  t.money = 5;
+  E.submitActions(t, [{ id: 'letter' }]);
+  assert.deepStrictEqual(t.actions.map((a) => a.id), ['work', 'work', 'rest']);
+  assert.strictEqual(t.money, 5);
 });
 
 test('合作社：買、用、違規停購', () => {
@@ -377,4 +393,130 @@ test('存檔版本比遊戲新會拒絕', () => {
   const s = E.newState(1);
   s.v = 999;
   assert.throws(() => S.importCode(S.exportCode(s)), /較新版本/);
+});
+
+/* ───── 作息與移監 ───── */
+test('作息：每間監所 4 個時段都有區域，區域裡的室友都屬於那間監所', () => {
+  Object.entries(D.prisons).forEach(([pid, p]) => {
+    assert.strictEqual(p.schedule.length, 4, pid);
+    assert.ok(D[p.map] && D[p.map].grid, pid + ' 要有地圖');
+    p.schedule.forEach((sl) => {
+      const a = p.areas[sl.area];
+      assert.ok(a, pid + ' 缺區域 ' + sl.area);
+      assert.ok(sl.acts.indexOf(sl.def) >= 0, pid + ' ' + sl.id + ' 預設行動要在可做清單裡');
+      sl.acts.forEach((id) => assert.ok(D.actions[id], '未知行動 ' + id));
+      a.npcs.forEach((n) => {
+        const c = D.characters[n.id];
+        assert.ok(c, n.id);
+        if (c.mate) assert.strictEqual(c.prison || 'main', pid, n.id + ' 不該出現在 ' + pid);
+      });
+      // 這個區域的地圖上要有對應行動的物件（聊天靠室友）
+      const map = D[p.map];
+      const rooms = a.rooms.map((id) => map.rooms.find((r) => r.id === id));
+      rooms.forEach((r, i) => assert.ok(r, pid + ' 地圖缺房間 ' + a.rooms[i]));
+      sl.acts.filter((id) => id !== 'talk').forEach((id) => {
+        const has = map.props.some((pr) => pr.act === id && rooms.some((r) => pr.x < r.x + r.w && pr.x + pr.w > r.x && pr.y < r.y + r.h && pr.y + pr.h > r.y));
+        assert.ok(has, pid + ' ' + sl.name + ' 的區域裡沒有可以「' + id + '」的物件');
+      });
+    });
+  });
+});
+
+test('事件只在對的監所發生：原監室友劇情不在外監出現，寫信延續只在外監', () => {
+  const s = E.newState(41);
+  E.choose(s, 0);
+  s.month = 12;
+  const lao = E.findEvent('lao_1'), ml = E.findEvent('ml_lao'), hai = E.findEvent('hai_1');
+  assert.strictEqual(E.prisonOk(s, lao), true);
+  assert.strictEqual(E.prisonOk(s, ml), false);
+  assert.strictEqual(E.prisonOk(s, hai), false);
+  E.transfer(s, 'far', 'far');
+  assert.strictEqual(E.prisonOk(s, lao), false);
+  assert.strictEqual(E.prisonOk(s, ml), true);
+  assert.strictEqual(E.prisonOk(s, hai), true);
+  assert.deepStrictEqual(E.talkTargets(s).sort(), ['pang'], '東部上午工場只有胖達');
+});
+
+test('一年內違規 4 次 → 下個月移嚴管；嚴管 6 個月沒違規 → 移回原監', () => {
+  const s = stateAt(12, 3);
+  s.tr.violMonths = [5, 8, 10, 11];
+  s.phase = 'plan';
+  finishMonth(s);
+  assert.strictEqual(s.report.transfer, 'viol');
+  E.nextMonth(s);
+  assert.strictEqual(s.prison, 'strict');
+  assert.strictEqual(s.pending[0], 'tr_to_strict');
+  assert.strictEqual(E.workshopOf(s), 'cellbag', '嚴管在舍房作業');
+  assert.strictEqual(E.areaOf(s).rooms[0], 'cell');
+  // 待 6 個月都不違規
+  let guard = 0;
+  while (s.prison === 'strict' && guard++ < 12) {
+    finishMonth(s);
+    s.tr.violMonths = []; s.m.violated = false;
+    if (s.report && s.report.violation) { s.violations--; }
+    E.nextMonth(s);
+  }
+  assert.strictEqual(s.prison, 'main');
+  assert.ok(s.month - 13 >= 6, '至少待 6 個月');
+  assert.ok(s.tr.history.map((h) => h.why).join() === 'viol,back');
+});
+
+test('外役監：符合條件才問；通過後縮刑變快；違規就退回原監', () => {
+  const s = stateAt(15, 2);
+  assert.strictEqual(E.farmEligible(s), true);
+  s.tr.violMonths = [12];
+  assert.strictEqual(E.farmEligible(s), false, '半年內違規不能申請');
+  s.tr.violMonths = [];
+  s.stats.edu = 100; s.stats.social = 100; s.grade = 1; s.flags.mom_good = true;
+  assert.strictEqual(E.farmRate(s), 90);
+  E.transfer(s, 'farm', 'farm');
+  assert.strictEqual(E.workshopOf(s), 'farm');
+  assert.strictEqual(E.slotNow(s).area, 'field');
+  // 一級在外役監每月縮 16 天
+  s.phase = 'plan';
+  s.stats.mouth = 0;
+  const before = s.reducedDays;
+  finishMonth(s);
+  if (!s.report.violation) assert.strictEqual(s.reducedDays - before, 16);
+  // 違規 → 下個月退回
+  E.nextMonth(s);
+  finishMonth(s);
+  s.m.violated = true; s.tr.next = null;
+  E.planTransfer(s);
+  assert.strictEqual(s.tr.next.why, 'kicked');
+  s.phase = 'summary';
+  E.nextMonth(s);
+  assert.strictEqual(s.prison, 'main');
+  assert.strictEqual(s.pending[0], 'tr_kicked');
+  assert.strictEqual(s.flags.farm_kicked, true);
+});
+
+test('外役監申請流程：月初問 → 申請 → 下個月公布', () => {
+  const s = stateAt(15, 2);
+  s.stats.edu = 100; s.stats.social = 100; s.grade = 1; s.flags.mom_good = true; s.stats.mouth = 0;
+  s.phase = 'summary';
+  E.nextMonth(s); // 16
+  assert.ok(s.pending.indexOf('tr_farm_offer') >= 0);
+  while (s.phase === 'events') {
+    const ev = E.currentEvent(s);
+    const i = ev.id === 'tr_farm_offer' ? 0 : E.choicesOf(s, ev).find((c) => c.ok).index;
+    E.choose(s, i);
+  }
+  assert.strictEqual(s.tr.apply, 17);
+  finishMonth(s);
+  E.nextMonth(s); // 17
+  const first = s.pending.find((id) => /^tr_/.test(id));
+  assert.ok(first === 'tr_to_farm' || first === 'tr_farm_fail');
+  if (first === 'tr_to_farm') assert.strictEqual(s.prison, 'farm');
+});
+
+test('v2 存檔可以升級到 v3（加上監所欄位）', () => {
+  const s = E.newState(8);
+  delete s.prison; delete s.tr; delete s.mates.hai; delete s.mates.zhe;
+  s.v = 2;
+  const up = S.importCode(S.exportCode(s));
+  assert.strictEqual(up.v, S.VERSION);
+  assert.strictEqual(up.prison, 'main');
+  assert.ok(up.tr && Array.isArray(up.tr.history));
+  assert.ok(up.mates.hai && up.mates.zhe);
 });

@@ -36,6 +36,14 @@
     RISK_MAX: 60,
     SICK_RESET: 40,
     TALK_AFF: 5,
+    // 移監
+    STRICT_VIOL: 4, // 一年內違規幾次就移嚴管（施行細則是三次以上；遊戲裡事件也會記違規，放寬成四次）
+    STRICT_STAY: 6, // 嚴管待滿幾個月、而且這段期間沒違規，就移回原監
+    FAR_CHANCE: 4, // 超額收容：每個月被機動移監的機率（%），整局最多一次
+    FAR_STAY: 10, // 東部待滿幾個月可以申請移回
+    FARM_MONTH: 10, // 第幾個月以後可以申請外役監
+    FARM_LEFT: 8, // 剩餘刑期至少幾個月才能申請
+    FARM_RETRY: 6, // 沒過要等幾個月才能再申請
     CHAPTERS: [
       { id: 1, name: '新收適應', from: 1, to: 6 },
       { id: 2, name: '站穩腳步', from: 7, to: 25 },
@@ -48,6 +56,7 @@
     stamina: '體力', mood: '心情', social: '人際', edu: '教化', mouth: '嘴砲', fans: '粉絲',
     money: '勞作金', plan: '企劃', risk: '違規風險', viol: '違規', work: '作業分'
   };
+  var REASON_NAME = { far: '超額收容機動移監', viol: '違規太多移嚴管', farm: '入選外役監', back: '移回原監', kicked: '外役監違規退回' };
   var GRADE_NAME = { 4: '第四級', 3: '第三級', 2: '第二級', 1: '第一級' };
   var COUNT_NAME = { letters: '寫信', streams: '直播', jobs: '打工' };
 
@@ -89,7 +98,7 @@
       if (c.mate) mates[id] = { aff: c.startAff || 30, arc: 0 };
     });
     var s = {
-      v: 2,
+      v: 3,
       seed: seed,
       rng: seed,
       month: 1,
@@ -127,10 +136,16 @@
       counts: { letters: 0, streams: 0, jobs: 0 },
       letterMonths: [],
       out: null,
-      ending: null
+      ending: null,
+      prison: 'main',
+      tr: freshTr()
     };
     startMonth(s);
     return s;
+  }
+
+  function freshTr() {
+    return { since: 1, history: [], next: null, apply: null, farmNext: CFG.FARM_MONTH, violMonths: [], farDone: false };
   }
 
   function addLog(s, text) {
@@ -141,7 +156,8 @@
   /* ───── 條件判斷 ───── */
   function checkReq(s, req) {
     if (!req) return { ok: true };
-    if (req.workshop && s.workshop !== req.workshop) return { ok: false, reason: '工場不符' };
+    if (req.workshop && workshopOf(s) !== req.workshop) return { ok: false, reason: '工場不符' };
+    if (req.prison && [].concat(req.prison).indexOf(s.prison || 'main') < 0) return { ok: false, reason: '不在這間監所' };
     if (req.flag && !s.flags[req.flag]) return { ok: false, reason: '條件未達成' };
     if (req.notFlag && s.flags[req.notFlag]) return { ok: false, reason: '條件未達成' };
     if (req.item && !(s.items[req.item] > 0)) {
@@ -236,6 +252,7 @@
   function registerViolation(s, type) {
     s.violations++;
     s.m.violated = true;
+    if (s.tr && !s.out) s.tr.violMonths.push(s.month);
     if (type === 'shop') s.shopLock = Math.max(s.shopLock, 1);
     if (type === 'iso') s.isoNext = true;
     var name = { warn: '警告', shop: '停止使用合作社一個月', iso: '移入違規舍（下個月只有 2 個行動）' }[type];
@@ -248,6 +265,7 @@
     s.m = freshMonth();
     s.actions = [];
     s.report = null;
+    s.iso = !!s.isoNext && !s.out;
     s.slots = s.isoNext ? CFG.ISO_SLOTS : CFG.SLOTS;
     s.isoNext = false;
     if (s.sickNext) {
@@ -286,10 +304,52 @@
   /* 目前能做的行動表：監所裡、出獄後不一樣 */
   function actionsOf(s) { return s.out ? D.actionsOut : D.actions; }
 
-  function canDoAction(s, id) {
+  /* ───── 監所與作息 ───── */
+  function prisonOf(s) { return (D.prisons && D.prisons[s.prison || 'main']) || null; }
+  /* 實際上的作業：嚴管在舍房摺紙袋、外役監下田，其他照分配的工場 */
+  function workshopOf(s) {
+    var p = prisonOf(s);
+    return (p && p.workshop) || s.workshop || 'bag';
+  }
+  /* 這個月的作息表（出獄後沒有） */
+  function scheduleOf(s) {
+    if (s.out) return null;
+    if (s.iso && D.isoSchedule) return D.isoSchedule;
+    var p = prisonOf(s);
+    return p ? p.schedule : null;
+  }
+  /* 現在是哪個時段 */
+  function slotNow(s) {
+    var sc = scheduleOf(s);
+    if (!sc) return null;
+    return sc[Math.min(s.actions.length, sc.length - 1)] || null;
+  }
+  /* 現在這個時段的區域（地圖用） */
+  function areaOf(s, slot) {
+    var p = prisonOf(s);
+    slot = slot || slotNow(s);
+    if (!p || !slot) return null;
+    return p.areas[slot.area] || null;
+  }
+  /* 這個時段身邊有哪些室友可以聊 */
+  function talkTargets(s) {
+    if (s.out) return Object.keys(D.outTalk || {});
+    var a = areaOf(s);
+    if (!a) return [];
+    return a.npcs.map(function (n) { return n.id; }).filter(function (id, i, arr) {
+      return s.mates[id] && arr.indexOf(id) === i;
+    });
+  }
+
+  function canDoAction(s, id, target) {
     var a = actionsOf(s)[id];
     if (!a) return { ok: false, reason: '未知行動' };
     if (a.cost && s.money < a.cost) return { ok: false, reason: '勞作金不足' };
+    var slot = slotNow(s);
+    if (slot && slot.acts.indexOf(id) < 0) return { ok: false, reason: slot.name + '時段不能' + a.name };
+    if (slot && id === 'talk' && target && talkTargets(s).indexOf(target) < 0) {
+      return { ok: false, reason: '對方不在這裡' };
+    }
     return { ok: true };
   }
 
@@ -297,8 +357,10 @@
     var a = actionsOf(s)[act.id];
     var fx = Object.assign({}, a.fx);
     if (s.out) return outActionFx(s, act, fx);
+    var slot = slotNow(s);
+    if (slot && slot.talkRisk && act.id === 'talk') fx.risk = (fx.risk || 0) + slot.talkRisk;
     if (act.id === 'work') {
-      var w = D.workshops[s.workshop || 'bag'];
+      var w = D.workshops[workshopOf(s)];
       fx.stamina = (fx.stamina || 0) + w.stamina;
       fx.money = (fx.money || 0) + w.pay;
       Object.keys(w.extra).forEach(function (k) { fx[k] = (fx[k] || 0) + w.extra[k]; });
@@ -342,7 +404,7 @@
   function minigameFor(s, actId) {
     var M = D.minigames;
     if (!M) return null;
-    if (actId === 'work') return (s.workshop && M.byWorkshop[s.workshop]) || null;
+    if (actId === 'work') return M.byWorkshop[workshopOf(s)] || null;
     return M.byAction[actId] || null;
   }
 
@@ -350,8 +412,9 @@
   function doAction(s, act) {
     if (s.phase !== 'plan') return { ok: false, reason: '現在不能行動' };
     if (s.actions.length >= s.slots) return { ok: false, reason: '這個月的行動用完了' };
-    var can = canDoAction(s, act && act.id);
+    var can = canDoAction(s, act && act.id, act && act.target);
     if (!can.ok) return { ok: false, reason: can.reason };
+    var slotName = slotNow(s) ? slotNow(s).name + '・' : '';
     var deltas = applyFx(s, actionFx(s, act), {});
     if (act.id === 'work') s.m.work++;
     if (act.id === 'study') s.m.studies++;
@@ -365,17 +428,23 @@
       name += '（' + D.characters[act.target].name + '）';
     }
     if (act.perf && D.minigames && D.minigames.label[act.perf]) name += '・表現' + D.minigames.label[act.perf];
-    addLog(s, '行動：' + name);
+    addLog(s, '行動：' + slotName + name);
     var monthDone = s.actions.length >= s.slots;
     if (monthDone) beginEvents(s);
     return { ok: true, deltas: deltas, monthDone: monthDone, left: s.slots - s.actions.length };
   }
 
-  /* 提早結束排行動階段。 */
+  /* 照表操課：剩下的時段都做預設的事（上工就上工、晚上就睡） */
   function skipRest(s) {
     if (s.phase !== 'plan') return false;
-    addLog(s, '提早熄燈。');
-    beginEvents(s);
+    var guard = 0;
+    while (s.phase === 'plan' && guard++ < 8) {
+      var slot = slotNow(s);
+      var id = slot ? slot.def : 'sleep';
+      var r = doAction(s, { id: id });
+      if (!r.ok) { r = doAction(s, { id: 'sleep' }); }
+      if (!r.ok) { addLog(s, '提早熄燈。'); beginEvents(s); break; }
+    }
     return true;
   }
 
@@ -406,6 +475,7 @@
     if (ev.pre && !allowPre) return false;
     if (!ev.pre && allowPre) return false;
     if (ev.system) return false;
+    if (!prisonOk(s, ev)) return false;
     var ch = chapterOf(s).id;
     if (ev.chapter && ev.chapter.indexOf(ch) < 0) return false;
     if (ev.month && !s.out && (s.month < ev.month[0] || s.month > ev.month[1])) return false;
@@ -417,6 +487,18 @@
     return checkReq(s, ev.req).ok;
   }
 
+  /* 事件在不在這間監所發生：
+   *   prisons: ['main','farm'] 指定監所；'away'＝不在原監的時候
+   *   沒指定的話，主角是室友的事件只在那位室友所在的監所發生 */
+  function prisonOk(s, ev) {
+    if (s.out) return true;
+    var here = s.prison || 'main';
+    if (ev.prisons) return ev.prisons.indexOf(here) >= 0 || (here !== 'main' && ev.prisons.indexOf('away') >= 0);
+    var c = D.characters && D.characters[ev.who];
+    if (c && c.mate) return (c.prison || 'main') === here;
+    return true;
+  }
+
   function findEvent(id) {
     for (var i = 0; i < D.events.length; i++) if (D.events[i].id === id) return D.events[i];
     return null;
@@ -426,7 +508,8 @@
     var list = [];
     // 先處理到期的連鎖事件
     s.queue = s.queue.filter(function (q) {
-      if (q.at <= s.month && list.length < 2 && findEvent(q.id)) {
+      var qe = findEvent(q.id);
+      if (q.at <= s.month && list.length < 2 && qe && prisonOk(s, qe)) {
         list.push(q.id);
         return false;
       }
@@ -456,6 +539,8 @@
     if (ev.kind === 'visit' || ev.kind === 'letter') {
       var recent = (s.letterMonths || []).filter(function (m) { return s.month - m <= 3; }).length;
       w = w * (1 + Math.min(2, recent / 2));
+      var p = prisonOf(s);
+      if (p && !s.out && p.visitMul != null) w = w * p.visitMul; // 離家遠，家人就少來
     }
     return w;
   }
@@ -474,7 +559,10 @@
 
   /* 事件文字：{rate} 換成假釋通過率、{left} 換成剩餘刑期 */
   function textOf(s, ev) {
-    return String(ev.text || '').replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s));
+    var p = prisonOf(s);
+    return String(ev.text || '').replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s))
+      .replace(/\{farmRate\}/g, s.tr ? farmRate(s) : '').replace(/\{farmLast\}/g, s.tr ? s.tr.lastRate : '')
+      .replace(/\{prison\}/g, p ? p.name : '');
   }
 
   /* 回傳選項清單（含是否可選、原因），hide 的不符合選項不回傳 */
@@ -508,6 +596,17 @@
     } else if (c.parole === 'wait') {
       s.parole.next = s.month + CFG.PAROLE_WAIT;
     }
+    if (c.transfer === 'farm_apply') {
+      s.tr.apply = s.month + 1;
+      addLog(s, '送出外役監申請，下個月公布遴選結果。');
+    } else if (c.transfer === 'farm_skip') {
+      s.tr.farmNext = s.month + CFG.FARM_RETRY;
+    } else if (c.transfer === 'back') {
+      s.tr.next = { to: 'main', at: s.month + 1, why: 'back' };
+      addLog(s, '申請移回原監，下個月出發。');
+    } else if (c.transfer === 'stay') {
+      s.tr.backAsk = s.month + 6;
+    }
     addLog(s, '【' + ev.title + '】' + c.text);
     s.evIndex++;
     var done = s.evIndex >= s.pending.length;
@@ -525,13 +624,15 @@
   /* ───── 月底結算 ───── */
   function monthScores(s) {
     var edu = Math.min(4, s.m.studies * 2 + (s.stats.edu >= 40 ? 1 : 0) + (s.stats.edu >= 70 ? 1 : 0));
-    var work = Math.min(4, [0, 2, 3, 4][Math.min(s.m.work, 3)] + s.m.workBonus);
+    var work = Math.min(4, [0, 3, 4, 4][Math.min(s.m.work, 3)] + s.m.workBonus);
     var conduct = s.m.violated ? 0 : s.stats.mouth > 70 ? 3 : 4;
     return { edu: edu, work: work, conduct: conduct, total: edu + work + conduct };
   }
 
   function violationChance(s) {
-    return clamp(CFG.RISK_BASE + s.stats.mouth * CFG.RISK_PER_MOUTH + s.m.talks * CFG.RISK_PER_TALK + s.m.risk, 0, CFG.RISK_MAX);
+    var p = prisonOf(s);
+    var mul = (p && !s.out && p.riskMul) || 1; // 外役監靠信任，沒什麼機會犯規
+    return clamp((CFG.RISK_BASE + s.stats.mouth * CFG.RISK_PER_MOUTH + s.m.talks * CFG.RISK_PER_TALK + s.m.risk) * mul, 0, CFG.RISK_MAX);
   }
 
   function endMonth(s) {
@@ -566,7 +667,8 @@
     s.workMonths++;
 
     // 縮短刑期（三級以上每月縮幾天）
-    var red = CFG.REDUCE_DAYS[s.grade] || 0;
+    var pr = prisonOf(s);
+    var red = ((pr && pr.reduce) || CFG.REDUCE_DAYS)[s.grade] || 0;
     if (red && !s.m.violated) {
       var endBefore = sentenceEnd(s);
       s.reducedDays += red;
@@ -592,6 +694,9 @@
     }
 
     if (s.shopLock > 0 && !rep.violation) s.shopLock--;
+
+    // 移監判定（下個月生效）
+    rep.transfer = planTransfer(s);
 
     // 5. 成就
     rep.newAch = checkAchievements(s);
@@ -657,6 +762,7 @@
     r -= Math.max(0, s.stats.mouth - 60) * 0.5;
     if (s.flags.mom_good) r += 8;
     if (s.flags.parole_plan) r += 6;
+    if (s.flags.zhe_plan) r += 4; // 阿哲幫忙寫的更生計畫
     r += s.parole.tries * 5;
     return Math.round(clamp(r, 5, 90));
   }
@@ -675,7 +781,7 @@
       if (rand(s) * 100 < rate) {
         s.parole.passed = true;
         addLog(s, '假釋審查通過！（通過率 ' + rate + '%）');
-        out.push('parole_pass');
+        out.push(s.prison && s.prison !== 'main' ? 'parole_pass_away' : 'parole_pass');
       } else {
         s.parole.next = s.month + CFG.PAROLE_RETRY;
         s.flags.parole_failed = true;
@@ -685,11 +791,98 @@
     } else if (paroleEligible(s)) {
       out.push('parole_offer');
     }
+    if (!s.parole.passed) out = out.concat(transferPre(s));
+    return out;
+  }
+
+  /* ───── 移監 ───── */
+  function violIn(s, months) {
+    return (s.tr.violMonths || []).filter(function (m) { return s.month - m < months; }).length;
+  }
+
+  /* 月底決定下個月要不要移監；回傳原因代號（給月報顯示） */
+  function planTransfer(s) {
+    var t = s.tr;
+    if (!t || t.next || s.out || s.parole.passed) return null;
+    var here = s.prison || 'main';
+    var left = sentenceEnd(s) - s.month;
+    if (left < 2) return null;
+    if (here === 'farm' && s.m.violated) {
+      t.next = { to: 'main', at: s.month + 1, why: 'kicked' };
+    } else if (here !== 'strict' && here !== 'farm' && violIn(s, 12) >= CFG.STRICT_VIOL) {
+      t.next = { to: 'strict', at: s.month + 1, why: 'viol', home: here };
+    } else if (here === 'strict' && s.month - t.since + 1 >= CFG.STRICT_STAY && violIn(s, CFG.STRICT_STAY) === 0) {
+      t.next = { to: t.home || 'main', at: s.month + 1, why: 'back' };
+    } else if (here === 'main' && !t.farDone && s.month >= 7 && left >= 10 && s.parole.at == null &&
+      rand(s) * 100 < CFG.FAR_CHANCE) {
+      t.farDone = true;
+      t.next = { to: 'far', at: s.month + 1, why: 'far' };
+    }
+    return t.next ? t.next.why : null;
+  }
+
+  /* 外役監遴選分數（%）：看級別、違規、教化、家人支持 */
+  function farmRate(s) {
+    var r = 20;
+    r += s.grade === 1 ? 25 : s.grade === 2 ? 10 : 0;
+    r += s.stats.edu * 0.3 + s.stats.social * 0.15;
+    r -= violIn(s, 12) * 12;
+    r -= Math.max(0, s.stats.mouth - 70) * 0.5;
+    if (s.flags.mom_good) r += 10;
+    return Math.round(clamp(r, 5, 90));
+  }
+
+  function farmEligible(s) {
+    var t = s.tr;
+    var here = s.prison || 'main';
+    return (here === 'main' || here === 'far') && !t.next && t.apply == null && s.parole.at == null && !s.parole.passed &&
+      s.month >= t.farmNext && s.grade <= 2 && violIn(s, 6) === 0 && sentenceEnd(s) - s.month >= CFG.FARM_LEFT;
+  }
+
+  function transfer(s, to, why) {
+    var from = s.prison || 'main';
+    s.tr.history.push({ m: s.month, from: from, to: to, why: why });
+    if (to === 'strict') { s.tr.home = from; s.tr.violMonths = []; } // 到嚴管重新計算
+    s.prison = to;
+    s.tr.since = s.month;
+    s.tr.next = null;
+    s.flags['been_' + to] = true;
+    if (why === 'kicked') s.flags.farm_kicked = true;
+    addLog(s, '移監：' + (D.prisons[from] ? D.prisons[from].short : from) + ' → ' + (D.prisons[to] ? D.prisons[to].name : to) +
+      '（' + (REASON_NAME[why] || why) + '）');
+  }
+
+  /* 月初的移監相關系統事件 */
+  function transferPre(s) {
+    var t = s.tr, out = [];
+    if (!t || s.out) return out;
+    if (t.next && s.month >= t.next.at) {
+      var n = t.next;
+      transfer(s, n.to, n.why);
+      out.push(n.why === 'back' ? 'tr_back' : n.why === 'kicked' ? 'tr_kicked' : 'tr_to_' + n.to);
+      return out;
+    }
+    if (t.apply != null && s.month >= t.apply) {
+      t.apply = null;
+      var rate = farmRate(s);
+      t.lastRate = rate;
+      if (rand(s) * 100 < rate) {
+        transfer(s, 'farm', 'farm');
+        out.push('tr_to_farm');
+      } else {
+        t.farmNext = s.month + CFG.FARM_RETRY;
+        out.push('tr_farm_fail');
+      }
+      return out;
+    }
+    if (s.prison === 'far' && s.month - t.since >= CFG.FAR_STAY && s.month >= (t.backAsk || 0)) out.push('tr_far_back');
+    else if (farmEligible(s)) out.push('tr_farm_offer');
     return out;
   }
 
   function release(s, type) {
     s.out = { type: type, n: 1, scandals: 0, from: s.month };
+    if (s.tr) s.tr.next = null;
     s.isoNext = false;
     s.shopLock = 0;
     s.queue = [];
@@ -730,8 +923,10 @@
     if (s.parole && s.parole.passed) unlock('parole_ok');
     if (s.out && s.out.scandals > 0) unlock('scandal');
     if (s.reducedDays >= 30) unlock('reduced');
-    var ms = Object.keys(s.mates);
+    var ms = Object.keys(s.mates).filter(function (m) { return !D.characters[m] || !D.characters[m].prison || D.characters[m].prison === 'main'; });
     if (ms.length >= 6 && ms.every(function (m) { return s.mates[m].aff >= 60; })) unlock('all_mates');
+    if (s.flags.been_farm) unlock('farm');
+    if (s.tr && s.tr.history.length >= 3) unlock('tour');
     if (s.stats.mouth >= 100) unlock('mouth100');
     if (s.grade <= 3) unlock('grade3');
     if (s.totalEarned >= 1000) unlock('rich');
@@ -779,10 +974,13 @@
   }
 
   G.Engine = {
-    CFG: CFG, LABELS: LABELS, GRADE_NAME: GRADE_NAME,
+    CFG: CFG, LABELS: LABELS, GRADE_NAME: GRADE_NAME, REASON_NAME: REASON_NAME,
     newState: newState, getChapter: getChapter, chapterOf: chapterOf, rand: rand,
     actionsOf: actionsOf, sentenceEnd: sentenceEnd, sentenceLeft: sentenceLeft,
     paroleEligible: paroleEligible, paroleRate: paroleRate, scandalChance: scandalChance,
+    prisonOf: prisonOf, workshopOf: workshopOf, scheduleOf: scheduleOf, slotNow: slotNow, areaOf: areaOf,
+    talkTargets: talkTargets, farmRate: farmRate, farmEligible: farmEligible, transfer: transfer, prisonOk: prisonOk,
+    planTransfer: planTransfer,
     decideEnding: decideEnding, release: release,
     textOf: textOf, finish: finish,
     checkReq: checkReq, canDoAction: canDoAction, actionFx: actionFx, minigameFor: minigameFor,

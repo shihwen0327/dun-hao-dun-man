@@ -48,6 +48,43 @@
       look: { skin: '#d9a77c', hair: '#202024', hairStyle: 'cap', outfit: '#8796a8', accent: '#d9534f', mouth: 'flat', brows: true },
       barks: ['……', '核心要出力。', '你這體力，打電動都會喘吧。', '不要喝酒。我說真的。']
     },
+    // ── 其他監所的室友（prison：在哪間監所） ──
+    hai: {
+      name: '阿海', role: '東部室友・前漁工', mate: true, prison: 'far', startAff: 30,
+      desc: '在遠洋漁船待過八年，酒駕撞壞人家的店面進來。講話很大聲，心很軟。',
+      look: { skin: '#c98f62', hair: '#1b1b1f', hairStyle: 'short', outfit: '#8796a8', accent: '#3d9bd9', acc: 'towel', mouth: 'open' },
+      barks: ['你有看過真正的大浪嗎？', '這裡安靜到我睡不著。', '台北來的喔？', '風從山那邊來，要下雨了。']
+    },
+    pang: {
+      name: '胖達', role: '東部室友・前外送員', mate: true, prison: 'far', startAff: 25,
+      desc: '外送員，替朋友頂了一條詐欺案。看過你的直播，而且是黑粉。',
+      look: { skin: '#f0c9a0', hair: '#2b2b33', hairStyle: 'messy', outfit: '#8796a8', accent: '#f0c419', mouth: 'smirk' },
+      barks: ['我以前在聊天室罵過你，你知道嗎？', '冠軍？那場決賽你是被對面帶走的吧。', '外送最怕的就是電梯壞掉。', '……你本人比較矮。']
+    },
+    tie: {
+      name: '鐵哥', role: '嚴管室友', mate: true, prison: 'strict', startAff: 20,
+      desc: '在嚴管區待最久的人。很守規矩——因為他知道不守規矩的下場。',
+      look: { skin: '#d9a77c', hair: '#8f8f99', hairStyle: 'bald', outfit: '#8796a8', accent: '#777', mouth: 'flat', brows: true },
+      barks: ['這裡不是讓你耍嘴皮的地方。', '數到十再開口。', '少講話，日子比較快。', '主管的腳步聲，要學會分。']
+    },
+    mo: {
+      name: '默仔', role: '嚴管室友', mate: true, prison: 'strict', startAff: 30,
+      desc: '幾乎不講話，在本子上畫畫。畫的是外面的街景，畫得很細。',
+      look: { skin: '#f3cfa8', hair: '#3b2a20', hairStyle: 'messy', outfit: '#8796a8', accent: '#9b7fd0', mouth: 'flat' },
+      barks: ['……（在畫畫）', '……（把本子轉過來給你看）', '嗯。', '……（指了指窗外的雲）']
+    },
+    tu: {
+      name: '土豆', role: '外役監室友・前菜販', mate: true, prison: 'farm', startAff: 35,
+      desc: '市場賣菜的，幫人收帳收過頭變成恐嚇。現在全監所最會種菜的人。',
+      look: { skin: '#d9a77c', hair: '#2b2b33', hairStyle: 'cap', outfit: '#8796a8', accent: '#5fd08a', mouth: 'smile' },
+      barks: ['這批高麗菜比我兒子還乖。', '鋤頭要這樣拿，你那是在握滑鼠。', '下雨天最好睡。', '返家探視我要帶菜回去。']
+    },
+    zhe: {
+      name: '阿哲', role: '外役監室友・前工程師', mate: true, prison: 'farm', startAff: 25,
+      desc: '前軟體工程師，業務過失。在田裡用樹枝算灌溉排程。',
+      look: { skin: '#eac39c', hair: '#1b1b1f', hairStyle: 'short', outfit: '#8796a8', accent: '#6b8fb0', acc: 'glasses', mouth: 'flat' },
+      barks: ['澆水排程我最佳化過了。', '你的直播延遲幾秒？', '這裡沒網路，但有星星。', '我在算還要摺幾個月。']
+    },
     guard: {
       name: '主管', role: '戒護人員',
       desc: '看過的嘴砲比你看過的實況還多。',

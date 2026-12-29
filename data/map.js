@@ -55,6 +55,7 @@
       { id: 'plandesk', type: 'notebook', x: 5, y: 1, w: 1, h: 1, block: true, act: 'plan', label: '企劃筆記' },
       { id: 'tv', type: 'tv', x: 2, y: 6, w: 2, h: 1, block: true, info: 'tv', label: '電視' },
       { id: 'toilet', type: 'toilet', x: 9, y: 6, w: 1, h: 1, block: true, info: 'toilet', label: '廁所' },
+      { id: 'cellbook', type: 'shelf', x: 1, y: 5, w: 1, h: 1, block: true, act: 'study', label: '跟圖書室借的書' },
       // 圖書室
       { id: 'shelf1', type: 'shelf', x: 11, y: 1, w: 3, h: 1, block: true, act: 'study', label: '書架' },
       { id: 'shelf2', type: 'shelf', x: 15, y: 1, w: 4, h: 1, block: true, act: 'study', label: '書架' },
@@ -68,13 +69,15 @@
       { id: 'bench2', type: 'bench', x: 6, y: 12, w: 3, h: 1, block: true, act: 'work', label: '工作台' },
       { id: 'bench3', type: 'bench', x: 2, y: 15, w: 3, h: 1, block: true, act: 'work', label: '工作台' },
       { id: 'bench4', type: 'bench', x: 6, y: 15, w: 3, h: 1, block: true, act: 'work', label: '工作台' },
+      { id: 'corner', type: 'stool', x: 9, y: 16, w: 1, h: 1, block: false, act: 'slack', label: '角落（摸魚）' },
       // 會客室
       { id: 'glass', type: 'glass', x: 11, y: 13, w: 8, h: 1, block: true, info: 'visit', label: '會客窗口' },
       { id: 'stool1', type: 'stool', x: 12, y: 14, w: 1, h: 1, block: false },
       { id: 'stool2', type: 'stool', x: 15, y: 14, w: 1, h: 1, block: false },
       // 運動場
       { id: 'hoop', type: 'hoop', x: 9, y: 18, w: 2, h: 1, block: true, act: 'gym', label: '籃框' },
-      { id: 'bar', type: 'pullup', x: 2, y: 22, w: 2, h: 1, block: true, act: 'gym', label: '單槓' }
+      { id: 'bar', type: 'pullup', x: 2, y: 22, w: 2, h: 1, block: true, act: 'gym', label: '單槓' },
+      { id: 'ybench', type: 'stool', x: 16, y: 23, w: 1, h: 1, block: false, act: 'rest', label: '牆邊（散步發呆）' }
     ],
     // NPC：home 為活動中心，range 為閒晃半徑（格），patrol 為巡邏點
     npcs: [

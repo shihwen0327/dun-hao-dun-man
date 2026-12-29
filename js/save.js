@@ -7,7 +7,7 @@
  */
 (function (G) {
   'use strict';
-  var VERSION = 2;
+  var VERSION = 3;
   var PREFIX = 'dhdm_';
   var CODE_HEAD = 'DHDM';
 
@@ -54,6 +54,19 @@
         st.report = null;
         st.m = { talks: 0, studies: 0, work: 0, workBonus: 0, risk: 0, violated: false, earned: 0, letters: 0 };
       }
+      return st;
+    },
+    // v2 → v3：加上監所、移監欄位與其他監所的室友；作息從頭算（已做的行動保留）
+    2: function (st) {
+      var D = G.GAME_DATA || {};
+      st.mates = st.mates || {};
+      Object.keys(D.characters || {}).forEach(function (id) {
+        var c = D.characters[id];
+        if (c.mate && !st.mates[id]) st.mates[id] = { aff: c.startAff || 30, arc: 0 };
+      });
+      st.prison = st.prison || 'main';
+      st.tr = st.tr || { since: 1, history: [], next: null, apply: null, farmNext: 10, violMonths: [], farDone: false };
+      st.iso = st.slots === 2;
       return st;
     }
   };
