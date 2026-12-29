@@ -297,6 +297,17 @@
     render();
   }
 
+  /* 真正執行行動（小遊戲結束後也走這裡） */
+  function commitAction(act) {
+    var r = E.doAction(state, act);
+    if (!r.ok) { toast(r.reason); ui.dialog = null; render(); return; }
+    autosave();
+    ui.dialog = r.monthDone ? { type: 'night' } : null;
+    render();
+    showDeltas(r.deltas);
+    if (act.perf) toast('表現' + D.minigames.label[act.perf] + '！');
+  }
+
   function renderUiDialog(dg) {
     if (dg.type === 'info') {
       setDialog(head(dg.who, dg.title) + '<div class="ev-text">' + paras(dg.text) + '</div>' +
@@ -307,20 +318,31 @@
     if (dg.type === 'confirm') {
       var can = E.canDoAction(state, dg.act.id);
       var preview = fmtDeltas(E.actionFx(state, dg.act));
+      var mg = G.Minigames && E.minigameFor(state, dg.act.id);
+      if (mg && !G.Minigames.has(mg)) mg = null;
       setDialog(head(dg.who, dg.title, '用掉 1 個行動（' + SLOT_NAMES[state.actions.length] + '）') +
-        '<div class="ev-text">' + paras(dg.text) + '</div><p class="sub">預估效果：</p>' + preview +
+        '<div class="ev-text">' + paras(dg.text) + '</div><p class="sub">一般效果：</p>' + preview +
+        (mg ? '<p class="note">🎮 有小遊戲（15～30 秒）：表現好會加成，表現差會打折，也可以跳過。</p>' : '') +
         (can.ok ? '' : '<p class="note warn">' + esc(can.reason) + '</p>') +
         '<div class="row-btns"><button class="btn" id="btn-no">算了</button>' +
-        '<button class="btn primary" id="btn-yes"' + (can.ok ? '' : ' disabled') + '>就這麼做</button></div>');
+        '<button class="btn primary" id="btn-yes"' + (can.ok ? '' : ' disabled') + '>' + (mg ? '開始' : '就這麼做') + '</button></div>');
       $('btn-no').onclick = function () { ui.dialog = null; render(); };
       $('btn-yes').onclick = function () {
-        var r = E.doAction(state, dg.act);
-        if (!r.ok) { toast(r.reason); return; }
-        autosave();
-        ui.dialog = r.monthDone ? { type: 'night' } : null;
+        if (!mg) return commitAction(dg.act);
+        ui.dialog = { type: 'minigame' };
         render();
-        showDeltas(r.deltas);
+        G.Minigames.play(mg, {
+          onDone: function (res) {
+            var act = Object.assign({}, dg.act);
+            if (res.grade !== 'skip') act.perf = res.grade;
+            commitAction(act);
+          }
+        });
       };
+      return;
+    }
+    if (dg.type === 'minigame') {
+      setDialog('<p>🎮 小遊戲進行中……</p>');
       return;
     }
     if (dg.type === 'night') {
@@ -566,6 +588,7 @@
 
   /* ───── 鍵盤：事件選項用數字鍵 ───── */
   function onKey(e) {
+    if (G.Minigames && G.Minigames.isOpen()) return; // 小遊戲自己處理按鍵
     if (!state || modalOpen()) { if (e.key === 'Escape') closeModal(); return; }
     var tag = (document.activeElement && document.activeElement.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;

@@ -93,6 +93,27 @@ test('一次做一個行動：打屁加好感、錢不夠不能寫信、體力�
   assert.strictEqual(s.stats.stamina, 100);
 });
 
+test('小遊戲表現：很好加成、不太行打折、普通或跳過照一般', () => {
+  const s = E.newState(31);
+  E.choose(s, 0); // 摺紙袋工場，每次 80 元
+  assert.strictEqual(E.minigameFor(s, 'work'), 'bag');
+  assert.strictEqual(E.minigameFor(s, 'gym'), 'gym');
+  assert.strictEqual(E.minigameFor(s, 'study'), null);
+  assert.strictEqual(E.actionFx(s, { id: 'work' }).money, 80);
+  assert.strictEqual(E.actionFx(s, { id: 'work', perf: 'ok' }).money, 80);
+  assert.strictEqual(E.actionFx(s, { id: 'work', perf: 'great' }).money, 120);
+  assert.strictEqual(E.actionFx(s, { id: 'work', perf: 'bad' }).money, 48);
+  assert.strictEqual(E.actionFx(s, { id: 'gym', perf: 'great' }).stamina, 12);
+  assert.strictEqual(E.actionFx(s, { id: 'gym', perf: 'bad' }).stamina, 4);
+  // 很好會加本月作業分
+  E.doAction(s, { id: 'work', perf: 'great' });
+  assert.strictEqual(s.m.workBonus, 1);
+  // 食品工場沒有小遊戲
+  const f = E.newState(32);
+  E.choose(f, 1);
+  assert.strictEqual(E.minigameFor(f, 'work'), null);
+});
+
 test('提早熄燈：剩下的行動作廢，直接進事件', () => {
   const s = E.newState(23);
   E.choose(s, 0);

@@ -19,6 +19,18 @@
     laundry: { name: '洗衣工場', pay: 110, stamina: -10, extra: { social: 1 }, desc: '八卦集散地，最累。' }
   };
 
+  // 小遊戲：哪些行動有小遊戲（工場作業依工場決定），以及表現好壞對效果的影響
+  // moneyMul＝勞作金倍率；其他鍵直接加到效果上（work＝本月作業分加成）
+  D.minigames = {
+    byAction: { gym: 'gym' },
+    byWorkshop: { bag: 'bag', laundry: 'laundry' }, // 食品工場暫時沒有小遊戲
+    perf: {
+      work: { great: { moneyMul: 1.5, work: 1, mood: 2 }, bad: { moneyMul: 0.6, mood: -2, edu: -1 } },
+      gym: { great: { stamina: 4, mood: 3 }, bad: { stamina: -4, mood: -2 } }
+    },
+    label: { great: '很好', ok: '普通', bad: '不太行' }
+  };
+
   // 行動：fx 為固定效果；工場作業另外依工場計算
   D.actions = {
     work: { name: '工場作業', icon: '🧺', hint: '體力−・教化＋・賺勞作金', fx: { mood: -2, social: 1, edu: 2 } },

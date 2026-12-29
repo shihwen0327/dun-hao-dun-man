@@ -261,7 +261,24 @@
       fx.aff = {};
       fx.aff[act.target] = CFG.TALK_AFF;
     }
+    // 小遊戲表現：great / bad 會調整效果；ok 或沒玩就照一般效果
+    var mg = D.minigames && D.minigames.perf[act.id];
+    var pf = mg && act.perf && mg[act.perf];
+    if (pf) {
+      Object.keys(pf).forEach(function (k) {
+        if (k === 'moneyMul') { if (fx.money > 0) fx.money = Math.round(fx.money * pf.moneyMul); }
+        else fx[k] = (fx[k] || 0) + pf[k];
+      });
+    }
     return fx;
+  }
+
+  /* 這個行動有沒有小遊戲；有的話回傳小遊戲代號 */
+  function minigameFor(s, actId) {
+    var M = D.minigames;
+    if (!M) return null;
+    if (actId === 'work') return (s.workshop && M.byWorkshop[s.workshop]) || null;
+    return M.byAction[actId] || null;
   }
 
   /* 執行單一行動，並在行動用完時開始事件。 */
@@ -279,6 +296,7 @@
     if (act.id === 'talk' && act.target && D.characters[act.target]) {
       name += '（' + D.characters[act.target].name + '）';
     }
+    if (act.perf && D.minigames && D.minigames.label[act.perf]) name += '・表現' + D.minigames.label[act.perf];
     addLog(s, '行動：' + name);
     var monthDone = s.actions.length >= s.slots;
     if (monthDone) beginEvents(s);
@@ -530,7 +548,7 @@
   G.Engine = {
     CFG: CFG, LABELS: LABELS, GRADE_NAME: GRADE_NAME,
     newState: newState, getChapter: getChapter, rand: rand,
-    checkReq: checkReq, canDoAction: canDoAction, actionFx: actionFx,
+    checkReq: checkReq, canDoAction: canDoAction, actionFx: actionFx, minigameFor: minigameFor,
     submitActions: submitActions, doAction: doAction, skipRest: skipRest, resolveSick: resolveSick,
     currentEvent: currentEvent, choicesOf: choicesOf, choose: choose,
     nextMonth: nextMonth, buy: buy, useItem: useItem,
