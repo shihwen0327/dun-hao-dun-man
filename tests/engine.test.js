@@ -56,11 +56,51 @@ test('事件資料格式正確', () => {
   assert.ok(D.events.length >= 10, '第一階段至少 10 個事件');
 });
 
-test('像素圖都是 10x10', () => {
+test('角色都有外觀設定（旁白除外）', () => {
   Object.entries(D.characters).forEach(([id, c]) => {
-    assert.strictEqual(c.pixel.length, 10, id);
-    c.pixel.forEach((row) => assert.strictEqual(row.length, 10, id + ' ' + row));
+    if (id === 'sys') return;
+    assert.ok(c.look && c.look.skin && c.look.hairStyle, id + ' 缺 look');
   });
+});
+
+test('一次做一個行動：做滿 4 個才進入事件', () => {
+  const s = E.newState(21);
+  E.choose(s, 0);
+  [3, 2, 1].forEach((left) => {
+    const r = E.doAction(s, { id: 'gym' });
+    assert.ok(r.ok);
+    assert.strictEqual(r.monthDone, false);
+    assert.strictEqual(r.left, left);
+  });
+  const last = E.doAction(s, { id: 'gym' });
+  assert.strictEqual(last.monthDone, true);
+  assert.strictEqual(s.phase, 'events');
+  assert.strictEqual(E.doAction(s, { id: 'gym' }).ok, false);
+});
+
+test('一次做一個行動：打屁加好感、錢不夠不能寫信、體力不超過 100', () => {
+  const s = E.newState(22);
+  E.choose(s, 0);
+  s.mates.bo.aff = 30;
+  E.doAction(s, { id: 'talk', target: 'bo' });
+  assert.strictEqual(s.mates.bo.aff, 35);
+  s.money = 5;
+  const r = E.doAction(s, { id: 'letter' });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(s.money, 5);
+  s.stats.stamina = 98;
+  assert.strictEqual(E.doAction(s, { id: 'gym' }).deltas.stamina, 2);
+  assert.strictEqual(s.stats.stamina, 100);
+});
+
+test('提早熄燈：剩下的行動作廢，直接進事件', () => {
+  const s = E.newState(23);
+  E.choose(s, 0);
+  E.doAction(s, { id: 'sleep' });
+  assert.strictEqual(E.skipRest(s), true);
+  assert.strictEqual(s.phase, 'events');
+  assert.strictEqual(s.actions.length, 1);
+  assert.strictEqual(E.skipRest(s), false);
 });
 
 test('第 1 個月先分配工場', () => {

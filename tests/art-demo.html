@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>美術測試頁</title>
+<style>
+  body { background: #20232b; color: #eee; font-family: sans-serif; margin: 12px; }
+  canvas { background: #e3d6bb; display: block; margin-bottom: 12px; }
+  .ports img, .ports span { display: inline-block; margin: 4px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<canvas id="c" width="760" height="560"></canvas>
+<div class="ports" id="ports"></div>
+<script src="../data/characters.js"></script>
+<script src="../data/map.js"></script>
+<script src="../js/art.js"></script>
+<script>
+  var D = GAME_DATA, A = Art;
+  var cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  var ids = Object.keys(D.characters);
+  var dirs = ['down', 'right', 'left', 'up'];
+  var errors = [];
+  function frame(t) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    // 人物：每行一個方向；最後一行是走路動畫 + 2 倍
+    ids.forEach(function (id, i) {
+      dirs.forEach(function (d, j) {
+        A.drawPerson(ctx, id, 30 + i * 40, 56 + j * 54, { dir: d });
+      });
+      A.drawPerson(ctx, id, 30 + i * 40, 290, { dir: dirs[Math.floor(t / 1500) % 4], walking: true, phase: t / 90 });
+    });
+    ids.slice(0, 4).forEach(function (id, i) {
+      A.drawPerson(ctx, id, 380 + i * 60, 110, { scale: 2 });
+    });
+    // 物件
+    ctx.save(); ctx.translate(0, 330);
+    var props = [
+      { type: 'bunk', x: 0.5, y: 0.5, w: 2, h: 1 }, { type: 'bed', x: 3, y: 0.5, w: 2, h: 1 },
+      { type: 'desk', x: 5.5, y: 0.5, w: 1, h: 1 }, { type: 'notebook', x: 7, y: 0.5, w: 1, h: 1 },
+      { type: 'tv', x: 8.5, y: 1, w: 2, h: 1 }, { type: 'toilet', x: 11, y: 0.5, w: 1, h: 1 },
+      { type: 'shelf', x: 12.5, y: 1, w: 4, h: 1 }, { type: 'table', x: 17, y: 0.5, w: 2, h: 1 },
+      { type: 'counter', x: 21.5, y: 0.5, w: 1, h: 2 }, { type: 'board', x: 0.5, y: 2.2, w: 2, h: 1 },
+      { type: 'glass', x: 3, y: 2.5, w: 8, h: 1 }, { type: 'stool', x: 4, y: 3.5, w: 1, h: 1 },
+      { type: 'hoop', x: 12, y: 3, w: 2, h: 1 }, { type: 'pullup', x: 15, y: 3, w: 2, h: 1 },
+      { type: '???', x: 18, y: 3, w: 1, h: 1 },
+      { type: 'bench', x: 0.5, y: 5, w: 3, h: 1, ws: 'bag' }, { type: 'bench', x: 4, y: 5, w: 3, h: 1, ws: 'food' },
+      { type: 'bench', x: 7.5, y: 5, w: 3, h: 1, ws: 'laundry' }, { type: 'bench', x: 11, y: 5, w: 3, h: 1, ws: null }
+    ];
+    props.forEach(function (p) { A.drawProp(ctx, p, 32, { workshop: p.ws || null }); });
+    ctx.restore();
+    requestAnimationFrame(frame);
+  }
+  try { requestAnimationFrame(frame); } catch (e) { errors.push(e.message); }
+  var ph = '';
+  ids.concat(['nobody']).forEach(function (id) {
+    ph += A.portrait(id, 72) + A.portrait(id, 40);
+  });
+  document.getElementById('ports').innerHTML = ph;
+  window.__errors = errors;
+</script>
+</body>
+</html>

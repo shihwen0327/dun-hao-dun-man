@@ -1,9 +1,15 @@
-/* 畫面：只負責顯示與操作，規則都交給 Engine */
+/*
+ * 畫面：負責 HUD、對話框（事件區）、視窗，並把地圖（World）和規則（Engine）接起來。
+ * 規則都交給 Engine；人物與場景繪圖交給 Art；走動與互動交給 World。
+ */
 (function (G) {
   'use strict';
-  var D = G.GAME_DATA, E = G.Engine, S = G.Save, L = E.LABELS;
+  var D = G.GAME_DATA, E = G.Engine, S = G.Save, A = G.Art, L = E.LABELS;
   var state = null;
-  var ui = { plan: [], view: null };
+  var world = null;
+  // dialog：目前對話框要顯示的東西；null＝一般提示（可以走動）
+  var ui = { dialog: null, near: null };
+  var SLOT_NAMES = ['上午', '下午', '傍晚', '晚上'];
 
   function $(id) { return document.getElementById(id); }
   function esc(t) {
@@ -14,75 +20,66 @@
   function paras(t) {
     return String(t || '').split('\n').map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('');
   }
-
-  /* ───── 像素頭像（SVG） ───── */
-  var pixCache = {};
-  function pixel(id, size) {
-    var key = id + '@' + size;
-    if (pixCache[key]) return pixCache[key];
-    var c = D.characters[id] || D.characters.sys;
-    var rects = '';
-    c.pixel.forEach(function (row, y) {
-      for (var x = 0; x < row.length; x++) {
-        var col = D.palette[row[x]];
-        if (col) rects += '<rect x="' + x + '" y="' + y + '" width="1" height="1" fill="' + col + '"/>';
-      }
-    });
-    var svg = '<svg class="pix" viewBox="0 0 10 10" width="' + size + '" height="' + size +
-      '" shape-rendering="crispEdges" aria-hidden="true">' + rects + '</svg>';
-    pixCache[key] = svg;
-    return svg;
-  }
+  function face(id, size) { return A ? A.portrait(id, size) : ''; }
+  function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+  function each(root, sel, fn) { Array.prototype.forEach.call(root.querySelectorAll(sel), fn); }
 
   /* ───── 數值變化提示 ───── */
   var BAD_WHEN_UP = { risk: 1, viol: 1 };
   var NEUTRAL = { mouth: 1 };
   var ORDER = ['stamina', 'mood', 'social', 'edu', 'mouth', 'fans', 'money', 'plan', 'work', 'risk', 'viol'];
 
-  function chip(label, v, cls) {
-    var sign = v > 0 ? '+' : '−';
-    var good = v > 0;
-    var c = cls || (good ? 'up' : 'down');
-    return '<span class="chip ' + c + '">' + esc(label) + ' ' + sign + Math.abs(v) + '</span>';
+  function sign(v) { return (v > 0 ? '+' : '−') + Math.abs(v); }
+  function clsOf(k, v) {
+    if (NEUTRAL[k]) return 'neutral';
+    if (BAD_WHEN_UP[k]) return v > 0 ? 'down' : 'up';
+    return v > 0 ? 'up' : 'down';
+  }
+  function labelOf(k) { return k === 'risk' ? '違規風險%' : L[k]; }
+
+  /* 把變化量整理成清單：[{ label, v, cls }] */
+  function deltaList(d) {
+    var out = [];
+    if (!d) return out;
+    ORDER.forEach(function (k) { if (d[k]) out.push({ label: labelOf(k), v: d[k], cls: clsOf(k, d[k]) }); });
+    if (d.aff) Object.keys(d.aff).forEach(function (m) {
+      if (d.aff[m]) out.push({ label: D.characters[m].name + '好感', v: d.aff[m], cls: d.aff[m] > 0 ? 'up' : 'down' });
+    });
+    if (d.item) Object.keys(d.item).forEach(function (i) {
+      if (d.item[i]) out.push({ label: D.items[i].name, v: d.item[i], cls: 'neutral' });
+    });
+    return out;
   }
 
   function fmtDeltas(d) {
-    if (!d) return '';
-    var out = [];
-    ORDER.forEach(function (k) {
-      var v = d[k];
-      if (!v) return;
-      var cls = null;
-      if (NEUTRAL[k]) cls = 'neutral';
-      else if (BAD_WHEN_UP[k]) cls = v > 0 ? 'down' : 'up';
-      var label = L[k] + (k === 'risk' ? '%' : '');
-      if (k === 'money') label = '勞作金';
-      out.push(chip(label, v, cls));
-    });
-    if (d.aff) Object.keys(d.aff).forEach(function (m) {
-      if (d.aff[m]) out.push(chip(D.characters[m].name + '好感', d.aff[m]));
-    });
-    if (d.item) Object.keys(d.item).forEach(function (i) {
-      if (d.item[i]) out.push(chip(D.items[i].name, d.item[i], 'neutral'));
-    });
-    return out.length ? '<div class="chips">' + out.join('') + '</div>' : '';
+    var list = deltaList(d);
+    if (!list.length) return '';
+    return '<div class="chips">' + list.map(function (x) {
+      return '<span class="chip ' + x.cls + '">' + esc(x.label) + ' ' + sign(x.v) + '</span>';
+    }).join('') + '</div>';
   }
 
-  function flashDeltas(d) {
+  var FLOAT_COLOR = { up: '#5fd08a', down: '#ff6b6b', neutral: '#f0c419' };
+  function showDeltas(d) {
     if (!d) return;
+    // HUD 上的數值旁邊跳字
     E.CFG.STAT_KEYS.concat(['money', 'plan']).forEach(function (k) {
       var v = d[k];
       if (!v) return;
       var el = document.querySelector('[data-delta="' + k + '"]');
       if (!el) return;
-      el.textContent = (v > 0 ? '+' : '−') + Math.abs(v);
-      el.className = 'delta ' + (NEUTRAL[k] ? 'neutral' : v > 0 ? 'up' : 'down');
-      void el.offsetWidth; // 重新觸發動畫
+      el.textContent = sign(v);
+      el.className = 'delta ' + clsOf(k, v);
+      void el.offsetWidth;
       el.classList.add('show');
+    });
+    // 地圖上主角頭頂跳字
+    if (world) deltaList(d).slice(0, 5).forEach(function (x) {
+      world.floatText(x.label + ' ' + sign(x.v), FLOAT_COLOR[x.cls]);
     });
   }
 
-  /* ───── 小工具：提示、對話框 ───── */
+  /* ───── 提示、視窗 ───── */
   var toastTimer = null;
   function toast(text) {
     var t = $('toast');
@@ -92,13 +89,18 @@
     toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
   }
 
+  function modalOpen() { return !$('modal').classList.contains('hidden'); }
   function openModal(html, onMount) {
     $('modal-body').innerHTML = html;
     $('modal').classList.remove('hidden');
+    syncLock();
     if (onMount) onMount($('modal-body'));
   }
-  function closeModal() { $('modal').classList.add('hidden'); $('modal-body').innerHTML = ''; }
-
+  function closeModal() {
+    $('modal').classList.add('hidden');
+    $('modal-body').innerHTML = '';
+    syncLock();
+  }
   function confirmBox(msg, okText, onOk) {
     openModal('<h2>確認</h2>' + paras(msg) +
       '<div class="row-btns"><button class="btn" data-x="no">取消</button><button class="btn primary" data-x="yes">' + esc(okText) + '</button></div>',
@@ -112,234 +114,277 @@
     if (!state) return;
     try { S.write('auto', state); } catch (e) { toast('自動存檔失敗：' + e.message); }
   }
-
   function fmtTime(ts) {
     var d = new Date(ts);
     function p(n) { return (n < 10 ? '0' : '') + n; }
     return (d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
 
+  /* 有對話、視窗或不是行動階段時，地圖不能動 */
+  function busy() { return !state || state.phase !== 'plan' || ui.dialog != null || modalOpen(); }
+  function syncLock() {
+    if (world) world.setLocked(busy());
+    var st = $('stage');
+    if (st) st.classList.toggle('busy', busy());
+    var b = $('btn-act');
+    if (b) {
+      b.disabled = busy() || !ui.near;
+      b.textContent = ui.near ? '互動：' + ui.near.label : '互動';
+    }
+  }
+
   /* ───── 畫面切換 ───── */
   function showTitle() {
+    if (world) world.stop();
     state = null;
-    ui = { plan: [], view: null };
+    ui = { dialog: null, near: null };
     $('game').classList.add('hidden');
     $('title-screen').classList.remove('hidden');
-    $('title-art').innerHTML = pixel('ayi', 120);
+    $('title-art').innerHTML = face('ayi', 120);
     $('btn-continue').disabled = !S.info('auto');
+  }
+
+  function ensureWorld() {
+    if (world || !G.World) return;
+    world = G.World.create($('world'), {
+      joystick: $('joy'),
+      onInteract: onInteract,
+      onNear: function (t) {
+        ui.near = t;
+        syncLock();
+        if (state && !busy()) renderHint();
+      }
+    });
   }
 
   function startGame(s) {
     state = s;
-    ui = { plan: [], view: null };
+    ui = { dialog: null, near: null };
     $('title-screen').classList.add('hidden');
     $('game').classList.remove('hidden');
+    ensureWorld();
+    if (world) {
+      world.setWorkshop(state.workshop);
+      world.resetPlayer();
+      world.start();
+      world.resize();
+    }
     autosave();
     render();
-    window.scrollTo(0, 0);
   }
 
   /* ───── 主畫面 ───── */
   function render() {
     if (!state) return;
     renderHud();
-    renderStats();
     renderSlots();
-    renderMain();
+    renderDialog();
+    syncLock();
   }
 
   function renderHud() {
-    var s = state, ch = E.getChapter(Math.min(s.month, E.CFG.TOTAL_MONTHS));
-    var total = E.CFG.TOTAL_MONTHS;
+    var s = state, total = E.CFG.TOTAL_MONTHS;
+    var ch = E.getChapter(Math.min(s.month, total));
     var remain = Math.max(0, total - s.month + 1);
     var served = Math.min(100, ((s.month - 1) / total) * 100);
     var need = E.CFG.GRADE_NEED[s.grade];
-    $('hud').innerHTML =
-      '<div class="hud-top"><span class="hud-month">第 ' + Math.min(s.month, total) + ' 月</span>' +
-      '<span class="hud-ch">第' + ch.id + '章・' + ch.name + '</span></div>' +
-      '<div class="sentence"><div class="sentence-fill" style="width:' + served + '%"></div>' +
-      '<span class="sentence-text">剩餘刑期 <b>' + remain + '</b> 個月 / 共 ' + total + ' 個月</span></div>' +
-      '<div class="hud-row">' +
-      '<span class="tag grade">' + E.GRADE_NAME[s.grade] + (need ? ' ' + s.gradePts + '/' + need : '') + '</span>' +
-      '<span class="tag">💰 <b>' + s.money + '</b> 元<i class="delta" data-delta="money"></i></span>' +
-      '<span class="tag">📝 企劃 ' + s.plan + '<i class="delta" data-delta="plan"></i></span>' +
-      '<span class="tag ' + (s.violations ? 'warn' : '') + '">⚠ 違規 ' + s.violations + '</span>' +
-      '</div>';
-  }
-
-  function renderStats() {
-    var s = state;
-    $('stats').innerHTML = E.CFG.STAT_KEYS.map(function (k) {
+    var stats = E.CFG.STAT_KEYS.map(function (k) {
       var v = s.stats[k];
       var low = (k === 'stamina' || k === 'mood') && v <= 20;
-      return '<div class="stat stat-' + k + (low ? ' low' : '') + '">' +
-        '<span class="stat-label">' + L[k] + '</span>' +
+      return '<div class="stat stat-' + k + (low ? ' low' : '') + '"><span class="stat-label">' + L[k] + '</span>' +
         '<span class="bar"><span class="fill" style="width:' + v + '%"></span></span>' +
-        '<span class="stat-val">' + v + '</span>' +
-        '<i class="delta" data-delta="' + k + '"></i></div>';
+        '<span class="stat-val">' + v + '</span><i class="delta" data-delta="' + k + '"></i></div>';
     }).join('');
+    $('hud').innerHTML =
+      '<div class="hud-top"><span class="hud-month">第 ' + Math.min(s.month, total) + ' 月</span>' +
+      '<div class="sentence"><div class="sentence-fill" style="width:' + served + '%"></div>' +
+      '<span class="sentence-text">剩餘刑期 <b>' + remain + '</b> / ' + total + ' 個月</span></div>' +
+      '<span class="hud-ch">第' + ch.id + '章</span></div>' +
+      '<div class="hud-row">' +
+      '<span class="tag grade">' + E.GRADE_NAME[s.grade] + (need ? ' ' + s.gradePts + '/' + need : '') + '</span>' +
+      '<span class="tag">💰 <b>' + s.money + '</b>元<i class="delta" data-delta="money"></i></span>' +
+      '<span class="tag">📝 企劃 ' + s.plan + '<i class="delta" data-delta="plan"></i></span>' +
+      '<span class="tag ' + (s.violations ? 'warn' : '') + '">⚠ 違規 ' + s.violations + '</span></div>' +
+      '<div id="stats">' + stats + '</div>';
   }
 
   function renderSlots() {
-    var s = state;
-    var list = s.phase === 'plan' ? ui.plan : s.actions;
-    var html = '';
+    var s = state, html = '';
     for (var i = 0; i < E.CFG.SLOTS; i++) {
-      if (i >= s.slots) {
-        html += '<div class="slot locked">違規舍</div>';
-        continue;
-      }
-      var a = list[i];
+      if (i >= s.slots) { html += '<div class="slot locked"><small>' + SLOT_NAMES[i] + '</small>違規舍</div>'; continue; }
+      var a = s.actions[i];
       if (a) {
         var def = D.actions[a.id];
-        var sub = a.target ? '<small>' + esc(D.characters[a.target].name) + '</small>' : '';
-        html += '<button class="slot filled" data-slot="' + i + '"' + (s.phase === 'plan' ? '' : ' disabled') + '>' +
-          '<span class="slot-icon">' + def.icon + '</span><span>' + def.name + '</span>' + sub + '</button>';
+        var who = a.target ? '・' + D.characters[a.target].name : '';
+        html += '<div class="slot filled"><small>' + SLOT_NAMES[i] + '</small>' + def.icon + ' ' + def.name.replace('跟室友', '') + who + '</div>';
       } else {
-        var empty = s.phase === 'sick' ? '病舍中' : (s.phase === 'plan' ? '空' : '—');
-        html += '<div class="slot empty">' + empty + '</div>';
+        var cur = s.phase === 'plan' && i === s.actions.length;
+        var txt = s.phase === 'sick' ? '病舍' : (s.phase === 'plan' ? (cur ? '現在' : '') : '—');
+        html += '<div class="slot empty' + (cur ? ' now' : '') + '"><small>' + SLOT_NAMES[i] + '</small>' + txt + '</div>';
       }
     }
     $('slots').innerHTML = html;
-    if (s.phase === 'plan') {
-      Array.prototype.forEach.call($('slots').querySelectorAll('[data-slot]'), function (b) {
-        b.onclick = function () { ui.plan.splice(+b.dataset.slot, 1); render(); };
-      });
-    }
   }
 
-  function card(inner, cls) { return '<div class="card ' + (cls || '') + '">' + inner + '</div>'; }
+  /* ───── 對話框（事件區） ───── */
+  function setDialog(html, big) {
+    var d = $('dialog');
+    d.innerHTML = html;
+    d.classList.toggle('big', !!big);
+    d.scrollTop = 0;
+    if (world) world.resize();
+  }
 
-  function renderMain() {
-    var main = $('main');
-    if (ui.view) return renderView(main);
+  function head(who, title, sub) {
+    return '<div class="ev-head">' + face(who, 52) + '<div>' + (sub ? '<small class="ev-who">' + esc(sub) + '</small>' : '') +
+      '<h2>' + esc(title) + '</h2></div></div>';
+  }
+
+  function renderDialog() {
+    if (ui.dialog) return renderUiDialog(ui.dialog);
     switch (state.phase) {
-      case 'plan': return renderPlan(main);
-      case 'sick': return renderSick(main);
-      case 'events': return renderEvent(main);
-      case 'summary': return renderSummary(main);
-      case 'demoEnd': return renderDemoEnd(main);
+      case 'plan': return renderHint();
+      case 'sick': return renderSick();
+      case 'events': return renderEvent();
+      case 'summary': return renderSummary();
+      case 'demoEnd': return renderDemoEnd();
     }
   }
 
-  /* 排行動 */
-  function previewRisk() {
-    var talks = ui.plan.filter(function (a) { return a.id === 'talk'; }).length;
-    return Math.round(Math.min(E.CFG.RISK_MAX, E.CFG.RISK_BASE + state.stats.mouth * E.CFG.RISK_PER_MOUTH + talks * E.CFG.RISK_PER_TALK));
-  }
-
-  function plannedCost() {
-    return ui.plan.reduce(function (t, a) { return t + (D.actions[a.id].cost || 0); }, 0);
-  }
-
-  function renderPlan(main) {
-    var s = state, full = ui.plan.length >= s.slots;
-    var ws = s.workshop ? D.workshops[s.workshop] : null;
-    var btns = Object.keys(D.actions).map(function (id) {
-      var a = D.actions[id];
-      var hint = a.hint;
-      if (id === 'work' && ws) hint = ws.name + '・+' + ws.pay + ' 元・體力' + (ws.stamina + (a.fx.stamina || 0));
-      var disabled = full || (a.cost && s.money - plannedCost() < a.cost);
-      return '<button class="act" data-act="' + id + '"' + (disabled ? ' disabled' : '') + '>' +
-        '<span class="act-icon">' + a.icon + '</span><span class="act-name">' + a.name + '</span>' +
-        '<span class="act-hint">' + esc(hint) + '</span></button>';
-    }).join('');
-    var lock = s.slots < E.CFG.SLOTS ? '<p class="note warn">你在違規舍，這個月只能排 ' + s.slots + ' 個行動。</p>' : '';
-    main.innerHTML = card(
-      '<h2>排這個月的行動（' + ui.plan.length + '/' + s.slots + '）</h2>' + lock +
-      '<div class="acts">' + btns + '</div>' +
-      '<p class="note">本月預估違規機率：<b>' + previewRisk() + '%</b>（嘴砲值越高、打屁越多越危險）</p>' +
-      '<button class="btn primary wide" id="btn-go"' + (full ? '' : ' disabled') + '>執行本月行動</button>'
+  function renderHint() {
+    var s = state, left = s.slots - s.actions.length;
+    var near = ui.near ? '<p class="near">👉 靠近：<b>' + esc(ui.near.label) + '</b>　按「互動」</p>' : '';
+    var lock = s.slots < E.CFG.SLOTS ? '<p class="note warn">你在違規舍，這個月只有 ' + s.slots + ' 個行動。</p>' : '';
+    setDialog(
+      '<div class="hint"><p><b>' + SLOT_NAMES[s.actions.length] + '</b>・這個月還有 <b>' + left + '</b> 個行動。' +
+      '走到發亮的地方或室友旁邊互動。</p>' + lock + near +
+      '<p class="note">工作台＝作業、書架＝讀書、籃框＝運動、床＝擺爛、書桌＝寫信／企劃、走廊盡頭＝合作社。</p>' +
+      '<div class="row-btns"><button class="btn sm" id="btn-skip">提早熄燈</button></div></div>'
     );
-    Array.prototype.forEach.call(main.querySelectorAll('[data-act]'), function (b) {
-      b.onclick = function () { addAction(b.dataset.act); };
-    });
-    $('btn-go').onclick = function () {
-      var d = E.submitActions(state, ui.plan);
-      ui.plan = [];
-      ui.view = { type: 'actions', deltas: d };
-      autosave();
-      render();
-      flashDeltas(d);
+    $('btn-skip').onclick = function () {
+      confirmBox('剩下的 ' + left + ' 個行動會作廢，直接進入這個月的事件。', '熄燈', function () {
+        E.skipRest(state);
+        autosave();
+        ui.dialog = { type: 'night' };
+        render();
+      });
     };
   }
 
-  function addAction(id) {
-    if (ui.plan.length >= state.slots) return;
-    if (D.actions[id].needTarget) {
-      var mates = Object.keys(state.mates);
-      openModal('<h2>跟誰打屁？</h2><div class="mate-pick">' + mates.map(function (m) {
-        var c = D.characters[m];
-        return '<button class="btn mate-btn" data-m="' + m + '">' + pixel(m, 40) +
-          '<span>' + c.name + '<small>好感 ' + state.mates[m].aff + '</small></span></button>';
-      }).join('') + '</div>', function (box) {
-        Array.prototype.forEach.call(box.querySelectorAll('[data-m]'), function (b) {
-          b.onclick = function () { ui.plan.push({ id: id, target: b.dataset.m }); closeModal(); render(); };
-        });
-      });
-      return;
+  /* 地圖互動 */
+  function onInteract(t) {
+    if (!state || busy()) return;
+    if (t.kind === 'npc') {
+      var c = D.characters[t.id];
+      if (state.mates[t.id]) {
+        ui.dialog = { type: 'confirm', act: { id: 'talk', target: t.id }, who: t.id, title: '跟' + c.name + '打屁',
+          text: '「' + pick(c.barks || ['……']) + '」' };
+      } else {
+        ui.dialog = { type: 'info', who: t.id, title: c.name, text: '「' + pick(c.barks || ['……']) + '」' };
+      }
+    } else {
+      var p = t.prop;
+      if (p.shop) { openShop(); return; }
+      if (p.info) {
+        ui.dialog = { type: 'info', who: 'sys', title: p.label, text: D.map.infos[p.info] || '' };
+      } else if (p.act) {
+        var a = D.actions[p.act];
+        var title = a.icon + ' ' + a.name;
+        if (p.act === 'work' && state.workshop) title += '（' + D.workshops[state.workshop].name + '）';
+        ui.dialog = { type: 'confirm', act: { id: p.act }, who: 'ayi', title: title, text: a.hint };
+      }
     }
-    ui.plan.push({ id: id });
     render();
   }
 
-  /* 病舍 */
-  function renderSick(main) {
+  function renderUiDialog(dg) {
+    if (dg.type === 'info') {
+      setDialog(head(dg.who, dg.title) + '<div class="ev-text">' + paras(dg.text) + '</div>' +
+        '<div class="row-btns"><button class="btn primary" id="btn-ok">好</button></div>');
+      $('btn-ok').onclick = function () { ui.dialog = null; render(); };
+      return;
+    }
+    if (dg.type === 'confirm') {
+      var can = E.canDoAction(state, dg.act.id);
+      var preview = fmtDeltas(E.actionFx(state, dg.act));
+      setDialog(head(dg.who, dg.title, '用掉 1 個行動（' + SLOT_NAMES[state.actions.length] + '）') +
+        '<div class="ev-text">' + paras(dg.text) + '</div><p class="sub">預估效果：</p>' + preview +
+        (can.ok ? '' : '<p class="note warn">' + esc(can.reason) + '</p>') +
+        '<div class="row-btns"><button class="btn" id="btn-no">算了</button>' +
+        '<button class="btn primary" id="btn-yes"' + (can.ok ? '' : ' disabled') + '>就這麼做</button></div>');
+      $('btn-no').onclick = function () { ui.dialog = null; render(); };
+      $('btn-yes').onclick = function () {
+        var r = E.doAction(state, dg.act);
+        if (!r.ok) { toast(r.reason); return; }
+        autosave();
+        ui.dialog = r.monthDone ? { type: 'night' } : null;
+        render();
+        showDeltas(r.deltas);
+      };
+      return;
+    }
+    if (dg.type === 'night') {
+      setDialog(head('sys', '熄燈了', '第 ' + state.month + ' 月') +
+        '<div class="ev-text"><p>鐵門關上，日光燈一盞一盞熄掉。</p><p>這個月，還有一些事等著你。</p></div>' +
+        '<button class="btn primary wide" id="btn-ok">看看這個月發生什麼事</button>');
+      $('btn-ok').onclick = function () { ui.dialog = null; render(); };
+      return;
+    }
+    if (dg.type === 'result') {
+      setDialog(head(dg.who, dg.title) + '<div class="ev-text">' + paras(dg.result) + '</div>' + fmtDeltas(dg.deltas) +
+        '<button class="btn primary wide" id="btn-ok">繼續</button>', true);
+      $('btn-ok').onclick = function () {
+        ui.dialog = null;
+        if (state.phase === 'plan' && world) { world.setWorkshop(state.workshop); }
+        render();
+      };
+      return;
+    }
+    if (dg.type === 'sickdone') {
+      setDialog(head('sys', '病舍休養結束') + fmtDeltas(dg.deltas) +
+        '<button class="btn primary wide" id="btn-ok">看看這個月發生什麼事</button>');
+      $('btn-ok').onclick = function () { ui.dialog = null; render(); };
+    }
+  }
+
+  function renderSick() {
     var ev = D.systemEvents.sick;
-    main.innerHTML = card('<div class="ev-head">' + pixel(ev.who, 56) + '<h2>' + ev.title + '</h2></div>' +
-      paras(ev.text) + '<button class="btn primary wide" id="btn-sick">在病舍躺一個月</button>', 'event');
+    setDialog(head(ev.who, ev.title) + '<div class="ev-text">' + paras(ev.text) + '</div>' +
+      '<button class="btn primary wide" id="btn-sick">在病舍躺一個月</button>', true);
     $('btn-sick').onclick = function () {
       var d = E.resolveSick(state);
       autosave();
-      ui.view = { type: 'actions', deltas: d, sick: true };
+      ui.dialog = { type: 'sickdone', deltas: d };
       render();
-      flashDeltas(d);
+      showDeltas(d);
     };
   }
 
-  /* 事件 */
-  function renderEvent(main) {
+  function renderEvent() {
     var ev = E.currentEvent(state);
-    if (!ev) { main.innerHTML = card('<p>（事件資料遺失）</p>'); return; }
+    if (!ev) { setDialog('<p>（事件資料遺失）</p>'); return; }
     var c = D.characters[ev.who] || D.characters.sys;
     var counter = state.evStage === 'pre' ? '月初' : '事件 ' + (state.evIndex + 1) + '/' + state.pending.length;
-    var choices = E.choicesOf(state, ev).map(function (ch) {
+    var choices = E.choicesOf(state, ev).map(function (ch, n) {
       return '<button class="choice" data-c="' + ch.index + '"' + (ch.ok ? '' : ' disabled') + '>' +
-        esc(ch.text) + (ch.ok ? '' : '<small class="lock">🔒 ' + esc(ch.reason) + '</small>') + '</button>';
+        '<span class="key">' + (n + 1) + '</span>' + esc(ch.text) +
+        (ch.ok ? '' : '<small class="lock">🔒 ' + esc(ch.reason) + '</small>') + '</button>';
     }).join('');
-    main.innerHTML = card(
-      '<div class="ev-head">' + pixel(ev.who, 56) + '<div><small class="ev-who">' + esc(c.name) + '・' + counter + '</small>' +
-      '<h2>' + esc(ev.title) + '</h2></div></div>' +
-      '<div class="ev-text">' + paras(ev.text) + '</div><div class="choices">' + choices + '</div>', 'event');
-    Array.prototype.forEach.call(main.querySelectorAll('[data-c]'), function (b) {
+    setDialog(head(ev.who, ev.title, c.name + '・' + counter) +
+      '<div class="ev-text">' + paras(ev.text) + '</div><div class="choices">' + choices + '</div>', true);
+    each($('dialog'), '[data-c]', function (b) {
       b.onclick = function () {
         var r = E.choose(state, +b.dataset.c);
         autosave();
-        ui.view = { type: 'result', title: ev.title, who: ev.who, result: r.result, deltas: r.deltas };
+        ui.dialog = { type: 'result', title: ev.title, who: ev.who, result: r.result, deltas: r.deltas };
         render();
-        flashDeltas(r.deltas);
+        showDeltas(r.deltas);
       };
     });
   }
 
-  function renderView(main) {
-    var v = ui.view;
-    if (v.type === 'actions') {
-      var title = v.sick ? '病舍休養結束' : '本月行動結果';
-      main.innerHTML = card('<h2>' + title + '</h2>' + (fmtDeltas(v.deltas) || '<p>沒什麼變化。</p>') +
-        '<button class="btn primary wide" id="btn-next">看看這個月發生什麼事</button>');
-    } else {
-      main.innerHTML = card('<div class="ev-head">' + pixel(v.who, 40) + '<h2>' + esc(v.title) + '</h2></div>' +
-        '<div class="ev-text">' + paras(v.result) + '</div>' + fmtDeltas(v.deltas) +
-        '<button class="btn primary wide" id="btn-next">繼續</button>', 'event result');
-    }
-    $('btn-next').onclick = function () { ui.view = null; render(); window.scrollTo(0, 0); };
-  }
-
-  /* 月底結算 */
-  function renderSummary(main) {
-    var r = state.report;
-    var sc = r.scores;
+  function renderSummary() {
+    var r = state.report, sc = r.scores;
     var gradeLine = r.promoted
       ? '<p class="big good">🎉 升上' + E.GRADE_NAME[r.grade] + '！</p>'
       : '<p>累進進度：' + E.GRADE_NAME[r.grade] + (r.need ? '（' + r.gradePts + '/' + r.need + '）' : '（最高級）') + '</p>';
@@ -350,14 +395,12 @@
       var a = D.achievements.filter(function (x) { return x.id === id; })[0];
       return '<p class="ach">🏆 成就解鎖：' + esc(a.name) + '</p>';
     }).join('');
-    main.innerHTML = card(
-      '<h2>第 ' + r.month + ' 月・月底結算</h2>' +
+    setDialog('<h2>第 ' + r.month + ' 月・月底結算</h2>' +
       '<p>勞作金收入：<b>' + r.earned + '</b> 元</p>' + viol +
       '<div class="score"><span>教化 ' + sc.edu + '/4</span><span>作業 ' + sc.work + '/4</span><span>操行 ' + sc.conduct + '/4</span><b>＝ ' + sc.total + ' 分</b></div>' +
-      gradeLine +
-      '<p class="sub">每月自然變化：</p>' + fmtDeltas(r.decay) +
+      gradeLine + '<p class="sub">每月自然變化：</p>' + fmtDeltas(r.decay) +
       (r.sick ? '<p class="bad">🚑 撐不住了，下個月要進病舍（行動作廢）。</p>' : '') + ach +
-      '<button class="btn primary wide" id="btn-month">進入下個月</button>', 'summary');
+      '<button class="btn primary wide" id="btn-month">進入下個月</button>', true);
     if (r.newAch && r.newAch.length && !r._metaSaved) {
       S.unlockAchievements(r.newAch);
       r._metaSaved = true;
@@ -366,22 +409,21 @@
     $('btn-month').onclick = function () {
       E.nextMonth(state);
       autosave();
+      if (world) world.resetPlayer();
       render();
-      window.scrollTo(0, 0);
+      if (state.phase === 'plan') toast('第 ' + state.month + ' 月開始');
     };
   }
 
-  function renderDemoEnd(main) {
+  function renderDemoEnd() {
     var s = state;
-    main.innerHTML = card(
-      '<h2>第一章「新收適應」結束</h2>' +
+    setDialog('<h2>第一章「新收適應」結束</h2>' +
       '<p>這是第一階段體驗版，到第 6 個月為止。之後的章節、假釋、復出篇與結局會在下一階段補上。</p>' +
       '<div class="score"><span>級別 ' + E.GRADE_NAME[s.grade] + '</span><span>違規 ' + s.violations + ' 次</span>' +
       '<span>病舍 ' + s.sickCount + ' 次</span><span>勞作金累計 ' + s.totalEarned + ' 元</span></div>' +
       '<p>工場：' + (s.workshop ? D.workshops[s.workshop].name : '—') + '｜作業成績 ' + E.workAvg(s) + '｜企劃 ' + s.plan + '</p>' +
       '<p>老董好感 ' + s.mates.lao.aff + '｜阿伯好感 ' + s.mates.bo.aff + '</p>' +
-      '<div class="row-btns"><button class="btn" id="btn-title">回標題</button><button class="btn primary" id="btn-again">再玩一次</button></div>',
-      'summary');
+      '<div class="row-btns"><button class="btn" id="btn-title">回標題</button><button class="btn primary" id="btn-again">再玩一次</button></div>', true);
     $('btn-title').onclick = showTitle;
     $('btn-again').onclick = function () { S.countRun(); startGame(E.newState()); };
   }
@@ -397,21 +439,21 @@
         '<div class="shop-btns"><button class="btn sm" data-buy="' + id + '"' + (s.shopLock || s.money < it.price ? ' disabled' : '') + '>買</button>' +
         '<button class="btn sm" data-use="' + id + '"' + (s.shopLock || !have ? ' disabled' : '') + '>用</button></div></div>';
     }).join('');
-    openModal('<h2>合作社</h2><p>勞作金：<b>' + s.money + '</b> 元</p>' + lock + rows, function (box) {
-      Array.prototype.forEach.call(box.querySelectorAll('[data-buy]'), function (b) {
+    openModal('<h2>合作社</h2><p>勞作金：<b>' + s.money + '</b> 元（買東西不用花行動）</p>' + lock + rows, function (box) {
+      each(box, '[data-buy]', function (b) {
         b.onclick = function () {
           var r = E.buy(state, b.dataset.buy);
           if (!r.ok) return toast(r.reason);
           toast('買了' + D.items[b.dataset.buy].name);
-          autosave(); render(); openShop(); flashDeltas(r.deltas);
+          autosave(); renderHud(); openShop();
         };
       });
-      Array.prototype.forEach.call(box.querySelectorAll('[data-use]'), function (b) {
+      each(box, '[data-use]', function (b) {
         b.onclick = function () {
           var r = E.useItem(state, b.dataset.use);
           if (!r.ok) return toast(r.reason);
           toast('用了' + D.items[b.dataset.use].name);
-          autosave(); render(); openShop(); flashDeltas(r.deltas);
+          autosave(); renderHud(); openShop(); showDeltas(r.deltas);
         };
       });
     });
@@ -420,11 +462,11 @@
   function openMates() {
     var rows = Object.keys(state.mates).map(function (m) {
       var c = D.characters[m], a = state.mates[m].aff;
-      return '<div class="mate-row">' + pixel(m, 48) + '<div><b>' + c.name + '</b> <small>' + c.role + '</small>' +
+      return '<div class="mate-row">' + face(m, 56) + '<div><b>' + c.name + '</b> <small>' + c.role + '</small>' +
         '<small class="desc">' + esc(c.desc) + '</small>' +
         '<div class="bar small"><span class="fill" style="width:' + a + '%"></span></div><small>好感 ' + a + '</small></div></div>';
     }).join('');
-    openModal('<h2>室友</h2>' + rows + '<p class="note">其他室友會在下一階段入住。</p>');
+    openModal('<h2>室友</h2>' + rows + '<p class="note">在地圖上走到室友旁邊按「互動」就能打屁。其他室友會在下一階段入住。</p>');
   }
 
   function openLog() {
@@ -449,14 +491,14 @@
       '<div class="row-btns">' + (state ? '<button class="btn sm" id="btn-copy">複製</button>' : '') +
       '<button class="btn sm primary" id="btn-import">用存檔碼讀取</button></div>';
     openModal(html, function (box) {
-      Array.prototype.forEach.call(box.querySelectorAll('[data-save]'), function (b) {
+      each(box, '[data-save]', function (b) {
         b.onclick = function () {
           var slot = +b.dataset.save;
           var go = function () { S.write(slot, state); toast('已存到存檔 ' + slot); openSaves(); };
           if (S.info(slot)) confirmBox('存檔 ' + slot + ' 已經有資料，要覆蓋嗎？', '覆蓋', go); else go();
         };
       });
-      Array.prototype.forEach.call(box.querySelectorAll('[data-load]'), function (b) {
+      each(box, '[data-load]', function (b) {
         b.onclick = function () {
           var slot = b.dataset.load === 'auto' ? 'auto' : +b.dataset.load;
           var go = function () {
@@ -478,10 +520,7 @@
         else toast(ok ? '已複製' : '請手動複製');
       };
       $('btn-import').onclick = function () {
-        try {
-          var s = S.importCode($('code').value);
-          closeModal(); startGame(s); toast('存檔碼讀取完成');
-        } catch (e) { toast(e.message); }
+        try { var s = S.importCode($('code').value); closeModal(); startGame(s); toast('存檔碼讀取完成'); } catch (e) { toast(e.message); }
       };
     });
   }
@@ -516,12 +555,28 @@
 
   function openHelp() {
     openModal('<h2>怎麼玩</h2>' + paras(
-      '每個月：排 4 個行動 → 發生 1～2 個事件 → 月底結算。\n' +
+      '移動：電腦用方向鍵或 WASD；手機用左下角搖桿，或直接點地圖上的位置。\n' +
+      '互動：靠近發亮的地方或室友，按「互動」（電腦也可以按空白鍵）。點物件或人物，阿椅會自己走過去。\n' +
+      '每個月有 4 個行動（上午、下午、傍晚、晚上），做完就熄燈，接著發生 1～2 個事件，然後月底結算。\n' +
+      '工作台＝工場作業、書架＝讀書、籃框／單槓＝運動、床＝擺爛、書桌＝寫信／寫企劃、室友＝打屁、走廊盡頭＝合作社（不花行動）。\n' +
       '體力或心情歸零會進病舍，下個月行動作廢。\n' +
       '嘴砲值高會解鎖好笑的選項，但違規機率也會變高。\n' +
-      '粉絲熱度每月自然下降，寫信和外面的新聞可以撐住。\n' +
-      '每月的教化、作業、操行分數會累積成「累進處遇」級別，級別越高，之後假釋越有利。\n' +
-      '數值旁邊跳出的綠色是增加、紅色是減少、黃色是「說不上好壞」（例如嘴砲值）。'));
+      '綠字是增加、紅字是減少、黃字是「說不上好壞」（例如嘴砲值）。事件選項可以按數字鍵 1～4。'));
+  }
+
+  /* ───── 鍵盤：事件選項用數字鍵 ───── */
+  function onKey(e) {
+    if (!state || modalOpen()) { if (e.key === 'Escape') closeModal(); return; }
+    var tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (/^[1-4]$/.test(e.key)) {
+      var btns = $('dialog').querySelectorAll('.choice');
+      var b = btns[+e.key - 1];
+      if (b && !b.disabled) { b.click(); e.preventDefault(); }
+    } else if ((e.key === 'Enter' || e.key === ' ') && busy()) {
+      var primary = $('dialog').querySelector('.btn.primary:not(:disabled)');
+      if (primary && !$('dialog').querySelector('.choice')) { primary.click(); e.preventDefault(); }
+    }
   }
 
   /* ───── 初始化 ───── */
@@ -535,17 +590,18 @@
     };
     $('btn-load').onclick = openSaves;
     $('btn-gallery').onclick = openGallery;
-    $('nav-shop').onclick = openShop;
+    $('nav-shop').onclick = function () { if (state) openShop(); };
     $('nav-mates').onclick = openMates;
     $('nav-save').onclick = openSaves;
     $('nav-log').onclick = openLog;
     $('nav-menu').onclick = openMenu;
+    $('btn-act').onclick = function () { if (world) world.interact(); };
     $('modal-close').onclick = closeModal;
     $('modal').onclick = function (e) { if (e.target === $('modal')) closeModal(); };
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+    document.addEventListener('keydown', onKey);
     showTitle();
   }
 
-  G.UI = { init: init, _state: function () { return state; } };
+  G.UI = { init: init, _state: function () { return state; }, _world: function () { return world; } };
   document.addEventListener('DOMContentLoaded', init);
 })(window);

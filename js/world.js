@@ -1,0 +1,1101 @@
+/*
+ * 走動式地圖（俯視角）：繪製、移動、碰撞、點擊尋路、NPC、互動偵測。
+ * 只依賴 GAME_DATA（map / characters）與 Art（js/art.js）。不碰 Engine / UI / Save。
+ *
+ * 用法：
+ *   var w = World.create(canvas, { joystick: el, onInteract: fn(target), onNear: fn(target|null) });
+ *   w.start();
+ * target：{ kind: 'prop', prop, label } 或 { kind: 'npc', id, label }
+ */
+(function (G) {
+  'use strict';
+
+  var FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",sans-serif';
+  var VIEW_TILES = 11; // 橫向約看到 11 格
+  var PLAYER_SPEED = 4.6; // 格/秒（50 個月要走很多趟，走快一點比較不拖）
+  var NPC_SPEED = 1.5;
+  var RADIUS = 9; // 碰撞半徑（px）
+  var NEAR_DIST = 44;
+  var BARK_DIST = 50;
+  var BARK_TIME = 2.5;
+  var BARK_CD = 10;
+  var MAX_STATIC_PX = 9000000; // 靜態圖層最多像素（避免大螢幕吃爆記憶體）
+  var MAX_STATIC_DIM = 4096;
+
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function dirFrom(dx, dy, fallback) {
+    if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return fallback;
+    if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? 'left' : 'right';
+    return dy < 0 ? 'up' : 'down';
+  }
+  function distToRect(px, py, rx, ry, rw, rh) {
+    var dx = Math.max(rx - px, 0, px - (rx + rw));
+    var dy = Math.max(ry - py, 0, py - (ry + rh));
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  function isTyping(el) {
+    if (!el || !el.tagName) return false;
+    var t = el.tagName.toLowerCase();
+    return t === 'input' || t === 'textarea' || t === 'button' || t === 'select' || el.isContentEditable;
+  }
+  // 固定種子亂數（草地紋理每次一樣）
+  function seeded(seed) {
+    var s = seed >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  function create(canvas, opts) {
+    opts = opts || {};
+    var D = G.GAME_DATA || {};
+    var M = D.map;
+    var CH = D.characters || {};
+    if (!M) throw new Error('World: 找不到 GAME_DATA.map');
+
+    var T = M.tile || 32;
+    var GW = M.grid[0].length;
+    var GH = M.grid.length;
+    var MAPW = GW * T;
+    var MAPH = GH * T;
+    var ctx = canvas.getContext('2d');
+
+    // ---------- 格子資料 ----------
+    var blocked = new Uint8Array(GW * GH);
+    var propAt = []; // 每格的可互動物件（點擊判定用）
+    function ch(x, y) { return (y < 0 || y >= GH || x < 0 || x >= GW) ? '#' : M.grid[y].charAt(x); }
+    (function buildGrid() {
+      var x, y;
+      for (y = 0; y < GH; y++) for (x = 0; x < GW; x++) {
+        var c = ch(x, y);
+        blocked[y * GW + x] = (c === '#' || c === 'F') ? 1 : 0;
+      }
+      (M.props || []).forEach(function (p) {
+        for (var yy = p.y; yy < p.y + p.h; yy++) for (var xx = p.x; xx < p.x + p.w; xx++) {
+          if (xx < 0 || yy < 0 || xx >= GW || yy >= GH) continue;
+          if (p.block) blocked[yy * GW + xx] = 1;
+        }
+      });
+    })();
+    function isBlocked(tx, ty) {
+      if (tx < 0 || ty < 0 || tx >= GW || ty >= GH) return true;
+      return blocked[ty * GW + tx] === 1;
+    }
+    var interactables = (M.props || []).filter(function (p) { return p.act || p.info || p.shop; });
+    function roomOf(id) {
+      var rs = M.rooms || [];
+      for (var i = 0; i < rs.length; i++) if (rs[i].id === id) return rs[i];
+      return null;
+    }
+
+    // ---------- A*（8 方向、不切角） ----------
+    var NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.4142], [1, -1, 1.4142], [-1, 1, 1.4142], [-1, -1, 1.4142]];
+    function findPath(sx, sy, goals) {
+      if (!goals.length) return null;
+      var N = GW * GH;
+      var gScore = new Float32Array(N), closed = new Uint8Array(N), from = new Int32Array(N);
+      var isGoal = new Uint8Array(N);
+      var i;
+      for (i = 0; i < N; i++) { gScore[i] = 1e9; from[i] = -1; }
+      goals.forEach(function (g) { isGoal[g[1] * GW + g[0]] = 1; });
+      function h(x, y) {
+        var best = 1e9;
+        for (var k = 0; k < goals.length; k++) {
+          var dx = Math.abs(goals[k][0] - x), dy = Math.abs(goals[k][1] - y);
+          var v = Math.max(dx, dy) + 0.4142 * Math.min(dx, dy);
+          if (v < best) best = v;
+        }
+        return best;
+      }
+      var start = sy * GW + sx;
+      gScore[start] = 0;
+      var open = [start], fS = {};
+      fS[start] = h(sx, sy);
+      while (open.length) {
+        var bi = 0;
+        for (i = 1; i < open.length; i++) if (fS[open[i]] < fS[open[bi]]) bi = i;
+        var cur = open[bi];
+        open[bi] = open[open.length - 1]; open.pop();
+        if (closed[cur]) continue;
+        closed[cur] = 1;
+        var cx = cur % GW, cy = (cur - cx) / GW;
+        if (isGoal[cur]) {
+          var out = [];
+          while (cur !== -1) { out.push([cur % GW, Math.floor(cur / GW)]); cur = from[cur]; }
+          return out.reverse();
+        }
+        for (var n = 0; n < 8; n++) {
+          var nx = cx + NB[n][0], ny = cy + NB[n][1];
+          if (isBlocked(nx, ny)) continue;
+          if (NB[n][0] && NB[n][1] && (isBlocked(cx + NB[n][0], cy) || isBlocked(cx, cy + NB[n][1]))) continue;
+          var ni = ny * GW + nx;
+          if (closed[ni]) continue;
+          var g = gScore[cur] + NB[n][2];
+          if (g < gScore[ni]) {
+            gScore[ni] = g; from[ni] = cur; fS[ni] = g + h(nx, ny);
+            open.push(ni);
+          }
+        }
+      }
+      return null;
+    }
+    function tileCenter(t) { return { x: t[0] * T + T / 2, y: t[1] * T + T / 2 }; }
+    function pathToPoints(tiles) {
+      var pts = [];
+      for (var i = 1; i < tiles.length; i++) pts.push(tileCenter(tiles[i]));
+      return pts;
+    }
+    function nearestWalkable(tx, ty, maxR) {
+      if (!isBlocked(tx, ty)) return [tx, ty];
+      for (var r = 1; r <= maxR; r++) {
+        var best = null, bd = 1e9;
+        for (var y = ty - r; y <= ty + r; y++) for (var x = tx - r; x <= tx + r; x++) {
+          if (Math.max(Math.abs(x - tx), Math.abs(y - ty)) !== r || isBlocked(x, y)) continue;
+          var d = (x - tx) * (x - tx) + (y - ty) * (y - ty);
+          if (d < bd) { bd = d; best = [x, y]; }
+        }
+        if (best) return best;
+      }
+      return null;
+    }
+    // 物件四周可走的格子
+    function goalsAroundRect(x, y, w, h) {
+      var out = [], xx, yy;
+      for (xx = x; xx < x + w; xx++) { out.push([xx, y - 1]); out.push([xx, y + h]); }
+      for (yy = y; yy < y + h; yy++) { out.push([x - 1, yy]); out.push([x + w, yy]); }
+      return out.filter(function (g) { return !isBlocked(g[0], g[1]); });
+    }
+
+    // ---------- 狀態 ----------
+    var spawnX = (M.spawn ? M.spawn.x : 1) * T + T / 2;
+    var spawnY = (M.spawn ? M.spawn.y : 1) * T + T / 2;
+    var player = { x: spawnX, y: spawnY, dir: 'down', walking: false, phase: 0 };
+    var path = null; // { pts:[], target, stuck, replans, lastPlan, npcTile }
+    var tapMark = null; // 點擊位置提示
+    var locked = false, running = false, raf = 0, lastT = 0;
+    var keys = {};
+    var joy = { active: false, id: null, vx: 0, vy: 0 };
+    var floats = [];
+    var nearTarget = null, nearKey = '';
+    var workshop = null;
+    var cam = { x: 0, y: 0, snap: true };
+    var view = { cssW: 0, cssH: 0, dpr: 1, zoom: 1 };
+    var staticLayer = null, staticScale = 1, staticKey = '';
+    var time = 0;
+
+    var npcs = (M.npcs || []).map(function (n) {
+      return {
+        id: n.id, def: n,
+        x: n.x * T + T / 2, y: n.y * T + T / 2,
+        dir: 'down', walking: false, phase: Math.random() * 6,
+        pts: null, idle: rand(0.5, 2.5), patrolIdx: 0,
+        bubble: null, barkCd: rand(1, 4), hold: 0
+      };
+    });
+    function npcById(id) { for (var i = 0; i < npcs.length; i++) if (npcs[i].id === id) return npcs[i]; return null; }
+    function charName(id) { return (CH[id] && CH[id].name) || id; }
+
+    // ---------- 碰撞移動 ----------
+    function collides(px, py) {
+      var x0 = Math.floor((px - RADIUS) / T), x1 = Math.floor((px + RADIUS) / T);
+      var y0 = Math.floor((py - RADIUS) / T), y1 = Math.floor((py + RADIUS) / T);
+      for (var ty = y0; ty <= y1; ty++) for (var tx = x0; tx <= x1; tx++) {
+        if (!isBlocked(tx, ty)) continue;
+        if (distToRect(px, py, tx * T, ty * T, T, T) < RADIUS - 0.01) return true;
+      }
+      return false;
+    }
+    // 分軸移動（貼牆滑動）；回傳實際移動距離
+    function moveBy(dx, dy) {
+      var ox = player.x, oy = player.y;
+      if (dx && !collides(player.x + dx, player.y)) player.x += dx;
+      else if (dx) {
+        // 轉角輔助：差一點就過得去時，往垂直方向推一點
+        var nudge = Math.abs(dx);
+        if (!dy) {
+          if (!collides(player.x + dx, player.y - 6) && !collides(player.x, player.y - nudge)) player.y -= nudge;
+          else if (!collides(player.x + dx, player.y + 6) && !collides(player.x, player.y + nudge)) player.y += nudge;
+        }
+      }
+      if (dy && !collides(player.x, player.y + dy)) player.y += dy;
+      else if (dy) {
+        var nd = Math.abs(dy);
+        if (!dx) {
+          if (!collides(player.x - 6, player.y + dy) && !collides(player.x - nd, player.y)) player.x -= nd;
+          else if (!collides(player.x + 6, player.y + dy) && !collides(player.x + nd, player.y)) player.x += nd;
+        }
+      }
+      player.x = clamp(player.x, RADIUS, MAPW - RADIUS);
+      player.y = clamp(player.y, RADIUS, MAPH - RADIUS);
+      var mx = player.x - ox, my = player.y - oy;
+      return Math.sqrt(mx * mx + my * my);
+    }
+
+    // ---------- 互動目標 ----------
+    function propTarget(p) { return { kind: 'prop', prop: p, label: p.label || p.id }; }
+    function npcTarget(n) { return { kind: 'npc', id: n.id, label: charName(n.id) }; }
+    function targetKey(t) { return t ? (t.kind === 'npc' ? 'npc:' + t.id : 'prop:' + t.prop.id) : ''; }
+    function targetDist(t) {
+      if (t.kind === 'npc') {
+        var n = npcById(t.id);
+        if (!n) return 1e9;
+        var dx = n.x - player.x, dy = n.y - player.y;
+        return Math.sqrt(dx * dx + dy * dy);
+      }
+      var p = t.prop;
+      return distToRect(player.x, player.y, p.x * T, p.y * T, p.w * T, p.h * T);
+    }
+    function targetCenter(t) {
+      if (t.kind === 'npc') { var n = npcById(t.id); return n ? { x: n.x, y: n.y - 20 } : { x: 0, y: 0 }; }
+      return { x: (t.prop.x + t.prop.w / 2) * T, y: (t.prop.y + t.prop.h / 2) * T };
+    }
+    function computeNear() {
+      var best = null, bd = NEAR_DIST;
+      interactables.forEach(function (p) {
+        // onWall 物件（掛在牆上的公告欄）：矩形就是牆那排，量到矩形即可
+        var d = distToRect(player.x, player.y, p.x * T, p.y * T, p.w * T, p.h * T);
+        if (d <= bd) { bd = d; best = p; }
+      });
+      var bestN = null;
+      npcs.forEach(function (n) {
+        var dx = n.x - player.x, dy = n.y - player.y;
+        var d = Math.sqrt(dx * dx + dy * dy);
+        if (d <= bd) { bd = d; bestN = n; }
+      });
+      var key = bestN ? 'npc:' + bestN.id : best ? 'prop:' + best.id : '';
+      if (key !== nearKey) {
+        nearKey = key;
+        nearTarget = bestN ? npcTarget(bestN) : best ? propTarget(best) : null;
+        if (opts.onNear) { try { opts.onNear(nearTarget); } catch (e) { console.error(e); } }
+      }
+    }
+    function fireInteract(t) {
+      if (locked || !t) return;
+      var c = targetCenter(t);
+      player.dir = dirFrom(c.x - player.x, c.y - player.y, player.dir);
+      player.walking = false;
+      if (t.kind === 'npc') {
+        var n = npcById(t.id);
+        if (n) { n.dir = dirFrom(player.x - n.x, player.y - n.y, n.dir); n.hold = 3; n.bubble = null; }
+      }
+      if (opts.onInteract) { try { opts.onInteract(t); } catch (e) { console.error(e); } }
+    }
+
+    // ---------- 點擊尋路 ----------
+    function startPathTo(goals, target) {
+      var stx = Math.floor(player.x / T), sty = Math.floor(player.y / T);
+      if (isBlocked(stx, sty)) { var w = nearestWalkable(stx, sty, 2); if (w) { stx = w[0]; sty = w[1]; } }
+      var tiles = findPath(stx, sty, goals);
+      if (!tiles) { path = null; return false; }
+      var pts = pathToPoints(tiles);
+      if (!pts.length) pts.push(tileCenter(tiles[0]));
+      var prevReplans = path && path.target && target && targetKey(path.target) === targetKey(target) ? path.replans : 0;
+      path = { pts: pts, target: target || null, stuck: 0, replans: prevReplans, lastPlan: time, npcTile: null };
+      if (target && target.kind === 'npc') {
+        var n = npcById(target.id);
+        if (n) path.npcTile = Math.floor(n.x / T) + ',' + Math.floor(n.y / T);
+      }
+      return true;
+    }
+    function pathToNpc(n, target) {
+      var tx = Math.floor(n.x / T), ty = Math.floor(n.y / T);
+      var goals = goalsAroundRect(tx, ty, 1, 1);
+      if (!goals.length) { var w = nearestWalkable(tx, ty, 2); if (w) goals = [w]; }
+      return startPathTo(goals, target);
+    }
+    function hitTest(wx, wy) {
+      // NPC 優先（身體大約在腳上方 0～44px）
+      var best = null, bd = 1e9;
+      npcs.forEach(function (n) {
+        if (Math.abs(wx - n.x) <= 17 && wy >= n.y - 48 && wy <= n.y + 8) {
+          var d = Math.abs(wx - n.x) + Math.abs(wy - (n.y - 20));
+          if (d < bd) { bd = d; best = npcTarget(n); }
+        }
+      });
+      if (best) return best;
+      for (var i = 0; i < interactables.length; i++) {
+        var p = interactables[i];
+        if (wx >= p.x * T - 4 && wx <= (p.x + p.w) * T + 4 && wy >= p.y * T - 4 && wy <= (p.y + p.h) * T + 4) return propTarget(p);
+      }
+      return null;
+    }
+    function onTap(wx, wy) {
+      var hit = hitTest(wx, wy);
+      tapMark = { x: wx, y: wy, t: 0.6 };
+      if (hit) {
+        if (targetDist(hit) <= NEAR_DIST) { path = null; fireInteract(hit); return; }
+        if (hit.kind === 'npc') { path = null; pathToNpc(npcById(hit.id), hit); return; }
+        var p = hit.prop;
+        path = null;
+        startPathTo(goalsAroundRect(p.x, p.y, p.w, p.h), hit);
+        return;
+      }
+      var tx = Math.floor(wx / T), ty = Math.floor(wy / T);
+      var g = nearestWalkable(tx, ty, 3);
+      if (!g) return;
+      path = null;
+      startPathTo([g], null);
+    }
+    function cancelPath() { path = null; }
+
+    // ---------- 輸入：鍵盤 ----------
+    var KEYMAP = {
+      ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r'
+    };
+    function keyId(e) {
+      if (e.code && KEYMAP[e.code]) return KEYMAP[e.code];
+      var k = (e.key || '').toLowerCase();
+      if (k === 'w' || k === 'arrowup' || k === 'up') return 'u';
+      if (k === 's' || k === 'arrowdown' || k === 'down') return 'd';
+      if (k === 'a' || k === 'arrowleft' || k === 'left') return 'l';
+      if (k === 'd' || k === 'arrowright' || k === 'right') return 'r';
+      return null;
+    }
+    function onKeyDown(e) {
+      if (isTyping(e.target) || isTyping(document.activeElement)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      var id = keyId(e);
+      if (id) {
+        if (!locked) { keys[id] = true; cancelPath(); }
+        e.preventDefault();
+        return;
+      }
+      var k = e.key;
+      if (k === ' ' || k === 'Enter' || k === 'e' || k === 'E' || e.code === 'Space') {
+        if (e.repeat) { e.preventDefault(); return; }
+        if (!locked) { e.preventDefault(); api.interact(); }
+      }
+    }
+    function onKeyUp(e) {
+      var id = keyId(e);
+      if (id) keys[id] = false;
+    }
+    function onBlur() { keys = {}; }
+
+    // ---------- 輸入：虛擬搖桿 ----------
+    var joyEl = opts.joystick || null;
+    var knob = joyEl ? joyEl.querySelector('.knob') : null;
+    function joySet(dx, dy) { if (knob) knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; }
+    function joyMove(e) {
+      var r = joyEl.getBoundingClientRect();
+      var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      var R = Math.max(10, r.width / 2 - (knob ? knob.offsetWidth / 4 : 0));
+      var dx = e.clientX - cx, dy = e.clientY - cy;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d > R) { dx = dx / d * R; dy = dy / d * R; d = R; }
+      joySet(dx, dy);
+      var m = d / R;
+      if (m < 0.18 || locked) { joy.vx = 0; joy.vy = 0; return; }
+      var s = (m - 0.18) / 0.82; // 死區後重新映射到 0~1
+      s = Math.min(1, 0.35 + s * 0.65);
+      joy.vx = dx / d * s; joy.vy = dy / d * s;
+      cancelPath();
+    }
+    function joyDown(e) {
+      if (locked || joy.active) return;
+      joy.active = true; joy.id = e.pointerId;
+      try { joyEl.setPointerCapture(e.pointerId); } catch (err) { /* 舊瀏覽器 */ }
+      joyMove(e);
+      e.preventDefault();
+    }
+    function joyMoveH(e) { if (joy.active && e.pointerId === joy.id) { joyMove(e); e.preventDefault(); } }
+    function joyUp(e) { if (joy.active && e.pointerId === joy.id) joyRelease(); }
+    function joyRelease() { joy.active = false; joy.id = null; joy.vx = 0; joy.vy = 0; joySet(0, 0); }
+
+    // ---------- 輸入：點地圖 ----------
+    function canvasDown(e) {
+      if (locked) return;
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+      var r = canvas.getBoundingClientRect();
+      var wx = cam.x + (e.clientX - r.left) / view.zoom;
+      var wy = cam.y + (e.clientY - r.top) / view.zoom;
+      e.preventDefault();
+      onTap(wx, wy);
+    }
+
+    // ---------- 尺寸 ----------
+    function resize() {
+      var w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      var dpr = Math.min(2, G.devicePixelRatio || 1);
+      var bw = Math.round(w * dpr), bh = Math.round(h * dpr);
+      if (canvas.width !== bw) canvas.width = bw;
+      if (canvas.height !== bh) canvas.height = bh;
+      var widthChanged = w !== view.cssW || dpr !== view.dpr;
+      view.cssW = w; view.cssH = h; view.dpr = dpr;
+      view.zoom = w / (VIEW_TILES * T);
+      if (widthChanged) buildStatic();
+      clampCam(true);
+      if (!running) draw();
+    }
+
+    // ---------- 靜態圖層（地板／牆／物件／房名） ----------
+    function buildStatic() {
+      var s = view.zoom * view.dpr;
+      var maxS = Math.min(Math.sqrt(MAX_STATIC_PX / (MAPW * MAPH)), MAX_STATIC_DIM / Math.max(MAPW, MAPH));
+      s = Math.min(s, maxS);
+      var key = s.toFixed(4) + '|' + workshop;
+      if (staticLayer && key === staticKey) return;
+      staticKey = key;
+      staticScale = s;
+      if (!staticLayer) staticLayer = document.createElement('canvas');
+      staticLayer.width = Math.ceil(MAPW * s);
+      staticLayer.height = Math.ceil(MAPH * s);
+      var c = staticLayer.getContext('2d');
+      c.setTransform(s, 0, 0, s, 0, 0);
+      c.clearRect(0, 0, MAPW, MAPH);
+      drawStatic(c);
+    }
+
+    function floorColorAt(x, y) {
+      var rs = M.rooms || [];
+      for (var i = 0; i < rs.length; i++) {
+        var r = rs[i];
+        if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return r;
+      }
+      return null;
+    }
+
+    function drawStatic(c) {
+      var x, y, i;
+      c.fillStyle = '#1d2230';
+      c.fillRect(0, 0, MAPW, MAPH);
+      // 1) 沒被房間蓋到的地板／門／圍籬底色
+      for (y = 0; y < GH; y++) for (x = 0; x < GW; x++) {
+        var k = ch(x, y);
+        if (k === ',' || k === 'F') { c.fillStyle = '#8cbf7a'; c.fillRect(x * T, y * T, T, T); }
+        else if (k === '.') { c.fillStyle = '#c9c2b2'; c.fillRect(x * T, y * T, T, T); }
+      }
+      // 2) 房間地板＋格線
+      (M.rooms || []).forEach(function (r) {
+        var rx = r.x * T, ry = r.y * T, rw = r.w * T, rh = r.h * T;
+        c.fillStyle = r.floor;
+        c.fillRect(rx, ry, rw, rh);
+        if (r.outdoor) {
+          drawGrass(c, r);
+        } else {
+          c.strokeStyle = r.line;
+          c.lineWidth = 1;
+          c.beginPath();
+          for (var gx = 1; gx < r.w; gx++) { c.moveTo(rx + gx * T + 0.5, ry); c.lineTo(rx + gx * T + 0.5, ry + rh); }
+          for (var gy = 1; gy < r.h; gy++) { c.moveTo(rx, ry + gy * T + 0.5); c.lineTo(rx + rw, ry + gy * T + 0.5); }
+          c.stroke();
+          // 牆腳陰影（上緣、左右）
+          var gr = c.createLinearGradient(0, ry, 0, ry + 14);
+          gr.addColorStop(0, 'rgba(0,0,0,0.22)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+          c.fillStyle = gr; c.fillRect(rx, ry, rw, 14);
+          c.fillStyle = 'rgba(0,0,0,0.08)';
+          c.fillRect(rx, ry, 4, rh); c.fillRect(rx + rw - 4, ry, 4, rh);
+        }
+      });
+      // 3) 門
+      for (y = 0; y < GH; y++) for (x = 0; x < GW; x++) if (ch(x, y) === 'd') drawDoor(c, x, y);
+      // 4) 牆
+      for (y = 0; y < GH; y++) for (x = 0; x < GW; x++) if (ch(x, y) === '#') drawWall(c, x, y);
+      // 5) 圍籬
+      for (y = 0; y < GH; y++) for (x = 0; x < GW; x++) if (ch(x, y) === 'F') drawFence(c, x, y);
+      // 6) 房名（淡淡的）
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      (M.rooms || []).forEach(function (r) {
+        c.font = 'bold ' + (r.h <= 2 ? 13 : 16) + 'px ' + FONT;
+        c.fillStyle = r.outdoor ? 'rgba(20,60,20,0.22)' : 'rgba(0,0,0,0.16)';
+        var ly = r.h <= 2 ? (r.y + r.h / 2) * T : (r.y + r.h - 0.5) * T - 2;
+        if (r.id === 'cell' || r.outdoor) ly = (r.y + r.h / 2) * T;
+        c.fillText(r.name, (r.x + r.w / 2) * T, ly);
+      });
+      // 7) 物件
+      var Art = G.Art;
+      (M.props || []).forEach(function (p) {
+        if (Art && Art.drawProp) {
+          c.save();
+          try { Art.drawProp(c, p, T, { workshop: workshop }); } catch (e) { console.error('drawProp', p.id, e); }
+          c.restore();
+        } else {
+          c.fillStyle = p.block ? 'rgba(90,70,50,0.8)' : 'rgba(90,70,50,0.35)';
+          c.fillRect(p.x * T + 3, p.y * T + 3, p.w * T - 6, p.h * T - 6);
+        }
+      });
+      // 防呆：避免 Art 改了狀態
+      c.globalAlpha = 1;
+    }
+
+    function drawGrass(c, r) {
+      var rnd = seeded(r.x * 131 + r.y * 7 + 99);
+      var rx = r.x * T, ry = r.y * T, rw = r.w * T, rh = r.h * T;
+      // 淡淡的斑塊
+      for (var i = 0; i < r.w * r.h * 0.6; i++) {
+        var px = rx + rnd() * rw, py = ry + rnd() * rh, rr = 10 + rnd() * 22;
+        c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(30,80,30,0.06)';
+        c.beginPath(); c.ellipse(px, py, rr, rr * 0.6, 0, 0, Math.PI * 2); c.fill();
+      }
+      // 草葉
+      c.strokeStyle = r.line || '#7fb06e';
+      c.lineWidth = 1.2;
+      c.lineCap = 'round';
+      c.beginPath();
+      for (var j = 0; j < r.w * r.h * 3; j++) {
+        var gx = rx + rnd() * rw, gy = ry + 4 + rnd() * (rh - 4);
+        c.moveTo(gx, gy); c.lineTo(gx - 1.5, gy - 4);
+        c.moveTo(gx + 2, gy); c.lineTo(gx + 3, gy - 3.5);
+      }
+      c.stroke();
+      // 跑道白線（繞場一圈）
+      c.strokeStyle = 'rgba(255,255,255,0.35)';
+      c.lineWidth = 2;
+      roundRect(c, rx + 14, ry + 14, rw - 28, rh - 28, 40);
+      c.stroke();
+      // 牆腳陰影
+      var gr = c.createLinearGradient(0, ry, 0, ry + 14);
+      gr.addColorStop(0, 'rgba(0,0,0,0.2)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = gr; c.fillRect(rx, ry, rw, 14);
+    }
+
+    function isWallish(x, y) { var k = ch(x, y); return k === '#'; }
+    function drawWall(c, x, y) {
+      var px = x * T, py = y * T;
+      var below = ch(x, y + 1), above = ch(x, y - 1);
+      var frontFace = y + 1 < GH && below !== '#' && below !== 'F';
+      // 牆頂
+      c.fillStyle = '#323948';
+      c.fillRect(px, py, T, T);
+      // 上緣亮邊（牆的厚度感）
+      if (!isWallish(x, y - 1) || y === 0) {
+        c.fillStyle = '#5f697e';
+        c.fillRect(px, py, T, 3);
+      } else {
+        c.fillStyle = 'rgba(255,255,255,0.04)';
+        c.fillRect(px, py, T, 2);
+      }
+      // 左右接到地板的邊線
+      if (x > 0 && !isWallish(x - 1, y) && ch(x - 1, y) !== 'F') { c.fillStyle = '#4b5366'; c.fillRect(px, py, 2, T); }
+      if (x < GW - 1 && !isWallish(x + 1, y) && ch(x + 1, y) !== 'F') { c.fillStyle = '#4b5366'; c.fillRect(px + T - 2, py, 2, T); }
+      // 正面（下方是地板 → 畫出牆面）
+      if (frontFace) {
+        var fh = 12;
+        var gr = c.createLinearGradient(0, py + T - fh, 0, py + T);
+        gr.addColorStop(0, '#6a7389'); gr.addColorStop(1, '#4e566a');
+        c.fillStyle = gr;
+        c.fillRect(px, py + T - fh, T, fh);
+        c.fillStyle = 'rgba(255,255,255,0.12)';
+        c.fillRect(px, py + T - fh, T, 1);
+        // 地板上的陰影
+        c.fillStyle = 'rgba(0,0,0,0.12)';
+        c.fillRect(px, py + T, T, 4);
+      }
+      void above;
+    }
+
+    function drawDoor(c, x, y) {
+      var px = x * T, py = y * T;
+      var horizWall = isWallish(x - 1, y) || isWallish(x + 1, y);
+      var r = floorColorAt(x, y + 1) || floorColorAt(x, y - 1);
+      c.fillStyle = r ? r.floor : '#b9bec8';
+      if (r && r.outdoor) c.fillStyle = '#b9bec8';
+      c.fillRect(px, py, T, T);
+      if (horizWall) {
+        // 門檻
+        var gr = c.createLinearGradient(0, py + T / 2 - 4, 0, py + T / 2 + 4);
+        gr.addColorStop(0, '#8a8f99'); gr.addColorStop(1, '#6d727c');
+        c.fillStyle = gr;
+        c.fillRect(px + 2, py + T / 2 - 4, T - 4, 8);
+        c.fillStyle = 'rgba(255,255,255,0.25)';
+        c.fillRect(px + 2, py + T / 2 - 4, T - 4, 1);
+        // 門框
+        c.fillStyle = '#262c38';
+        c.fillRect(px, py, 3, T); c.fillRect(px + T - 3, py, 3, T);
+        c.fillStyle = '#8a6a3f';
+        c.fillRect(px + 3, py, 2, T); c.fillRect(px + T - 5, py, 2, T);
+      } else {
+        c.fillStyle = '#7a7f89';
+        c.fillRect(px + T / 2 - 4, py + 2, 8, T - 4);
+        c.fillStyle = '#262c38';
+        c.fillRect(px, py, T, 3); c.fillRect(px, py + T - 3, T, 3);
+      }
+    }
+
+    function drawFence(c, x, y) {
+      var px = x * T, py = y * T;
+      var horiz = ch(x - 1, y) === 'F' || ch(x + 1, y) === 'F';
+      var vert = ch(x, y - 1) === 'F' || ch(x, y + 1) === 'F';
+      // 鐵絲網（斜格，只畫在網帶內）
+      c.save();
+      c.beginPath();
+      if (horiz) c.rect(px, py + T / 2 - 9, T, 18);
+      if (vert) c.rect(px + T / 2 - 9, py, 18, T);
+      c.clip();
+      c.fillStyle = 'rgba(40,50,60,0.12)';
+      c.fillRect(px, py, T, T);
+      c.strokeStyle = 'rgba(70,80,95,0.7)';
+      c.lineWidth = 1;
+      c.beginPath();
+      for (var i = -T; i < T * 2; i += 6) {
+        c.moveTo(px + i, py); c.lineTo(px + i + T, py + T);
+        c.moveTo(px + i + T, py); c.lineTo(px + i, py + T);
+      }
+      c.stroke();
+      c.restore();
+      // 鐵管
+      c.fillStyle = '#5c6575';
+      if (horiz) { c.fillRect(px, py + T / 2 - 10, T, 2); c.fillRect(px, py + T / 2 + 8, T, 2); }
+      if (vert) { c.fillRect(px + T / 2 - 10, py, 2, T); c.fillRect(px + T / 2 + 8, py, 2, T); }
+      // 柱子
+      c.fillStyle = '#3d4452';
+      c.beginPath(); c.arc(px + T / 2, py + T / 2, 3.5, 0, Math.PI * 2); c.fill();
+      c.fillStyle = 'rgba(255,255,255,0.35)';
+      c.beginPath(); c.arc(px + T / 2 - 1, py + T / 2 - 1, 1.2, 0, Math.PI * 2); c.fill();
+    }
+
+    function roundRect(c, x, y, w, h, r) {
+      r = Math.min(r, w / 2, h / 2);
+      c.beginPath();
+      c.moveTo(x + r, y);
+      c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r);
+      c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
+      c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y);
+      c.closePath();
+    }
+
+    // ---------- 攝影機 ----------
+    function camTarget() {
+      var vw = view.cssW / view.zoom, vh = view.cssH / view.zoom;
+      var tx = player.x - vw / 2, ty = player.y - 20 - vh / 2;
+      tx = vw >= MAPW ? (MAPW - vw) / 2 : clamp(tx, 0, MAPW - vw);
+      ty = vh >= MAPH ? (MAPH - vh) / 2 : clamp(ty, 0, MAPH - vh);
+      return { x: tx, y: ty };
+    }
+    function clampCam(snap) {
+      var t = camTarget();
+      if (snap || cam.snap) { cam.x = t.x; cam.y = t.y; cam.snap = false; return; }
+      var vw = view.cssW / view.zoom, vh = view.cssH / view.zoom;
+      cam.x = vw >= MAPW ? t.x : clamp(cam.x, 0, MAPW - vw);
+      cam.y = vh >= MAPH ? t.y : clamp(cam.y, 0, MAPH - vh);
+    }
+
+    // ---------- 更新 ----------
+    function update(dt) {
+      time += dt;
+      // 玩家輸入
+      var ix = 0, iy = 0;
+      if (!locked) {
+        if (keys.l) ix -= 1; if (keys.r) ix += 1; if (keys.u) iy -= 1; if (keys.d) iy += 1;
+        var kl = Math.sqrt(ix * ix + iy * iy);
+        if (kl > 0) { ix /= kl; iy /= kl; }
+        if (joy.vx || joy.vy) { ix += joy.vx; iy += joy.vy; }
+        var il = Math.sqrt(ix * ix + iy * iy);
+        if (il > 1) { ix /= il; iy /= il; }
+      }
+      var spd = PLAYER_SPEED * T * dt;
+      var moved = 0;
+      if (!locked && (ix || iy)) {
+        path = null;
+        player.dir = dirFrom(ix, iy, player.dir);
+        moved = moveBy(ix * spd, iy * spd);
+      } else if (!locked && path) {
+        moved = followPath(spd, dt);
+      }
+      player.walking = moved > 0.05;
+      if (player.walking) player.phase += moved * 0.22;
+
+      // NPC
+      for (var i = 0; i < npcs.length; i++) updateNpc(npcs[i], dt);
+
+      // 互動偵測
+      if (!locked) computeNear();
+
+      // 浮動文字
+      for (var f = floats.length - 1; f >= 0; f--) { floats[f].t += dt; if (floats[f].t >= floats[f].life) floats.splice(f, 1); }
+      if (tapMark) { tapMark.t -= dt; if (tapMark.t <= 0) tapMark = null; }
+
+      // 攝影機平滑跟隨
+      var tgt = camTarget();
+      var a = 1 - Math.exp(-dt * 9);
+      cam.x += (tgt.x - cam.x) * a;
+      cam.y += (tgt.y - cam.y) * a;
+      clampCam(false);
+    }
+
+    function followPath(spd, dt) {
+      var t = path.target;
+      // NPC 目標：靠得夠近就停；NPC 換格了就重算
+      if (t && t.kind === 'npc') {
+        var n = npcById(t.id);
+        if (!n) { path = null; return 0; }
+        if (targetDist(t) <= 36) { path = null; fireInteract(t); return 0; }
+        var nt = Math.floor(n.x / T) + ',' + Math.floor(n.y / T);
+        if (nt !== path.npcTile && time - path.lastPlan > 0.4) {
+          var keep = path.replans;
+          if (!pathToNpc(n, t)) {
+            path = null;
+            if (targetDist(t) <= NEAR_DIST) fireInteract(t); // 重算失敗但已經夠近，就直接互動
+            return 0;
+          }
+          path.replans = keep;
+        }
+      }
+      if (!path.pts.length) return arrive();
+      var wp = path.pts[0];
+      var dx = wp.x - player.x, dy = wp.y - player.y;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d < 2.5) { path.pts.shift(); return path.pts.length ? 0.1 : arrive(); }
+      var step = Math.min(spd, d);
+      player.dir = dirFrom(dx, dy, player.dir);
+      var m = moveBy(dx / d * step, dy / d * step);
+      if (m < step * 0.3) {
+        path.stuck += dt;
+        if (path.stuck > 0.5) {
+          var tg = path.target; path = null;
+          if (tg && targetDist(tg) <= NEAR_DIST) fireInteract(tg);
+        }
+      } else path.stuck = 0;
+      return m;
+    }
+    function arrive() {
+      var t = path.target;
+      if (!t) { path = null; return 0; }
+      if (t.kind === 'npc') {
+        if (targetDist(t) <= NEAR_DIST + 8) { path = null; fireInteract(t); return 0; }
+        path.replans++;
+        var n = npcById(t.id);
+        var rp = path.replans;
+        if (rp > 5 || !n || !pathToNpc(n, t)) {
+          path = null;
+          if (n && targetDist(t) <= NEAR_DIST + 12) fireInteract(t);
+          return 0;
+        }
+        path.replans = rp;
+        return 0;
+      }
+      path = null;
+      if (targetDist(t) <= NEAR_DIST + 8) fireInteract(t);
+      return 0;
+    }
+
+    function updateNpc(n, dt) {
+      var def = n.def;
+      if (n.bubble) { n.bubble.t -= dt; if (n.bubble.t <= 0) n.bubble = null; }
+      if (n.barkCd > 0) n.barkCd -= dt;
+      var pdx = player.x - n.x, pdy = player.y - n.y;
+      var pd = Math.sqrt(pdx * pdx + pdy * pdy);
+      var barks = CH[n.id] && CH[n.id].barks;
+      if (!locked && barks && barks.length && pd < BARK_DIST && n.barkCd <= 0 && !n.bubble) {
+        n.bubble = { text: barks[Math.floor(Math.random() * barks.length)], t: BARK_TIME, lines: null };
+        n.barkCd = BARK_CD;
+      }
+      if (n.hold > 0) { n.hold -= dt; n.walking = false; return; }
+      if (n.pts && n.pts.length) {
+        var wp = n.pts[0];
+        var dx = wp.x - n.x, dy = wp.y - n.y;
+        var d = Math.sqrt(dx * dx + dy * dy);
+        var step = NPC_SPEED * T * dt;
+        if (d <= step) { n.x = wp.x; n.y = wp.y; n.pts.shift(); }
+        else { n.x += dx / d * step; n.y += dy / d * step; }
+        n.dir = dirFrom(dx, dy, n.dir);
+        n.walking = true;
+        n.phase += Math.min(step, d) * 0.22;
+        if (!n.pts.length) { n.pts = null; n.idle = def.patrol ? rand(0.8, 1.6) : rand(1.5, 4); }
+        return;
+      }
+      n.walking = false;
+      // 講話中（鎖定）就原地待著
+      if (locked) return;
+      n.idle -= dt;
+      if (n.idle > 0) {
+        // 偶爾轉頭
+        if (Math.random() < dt * 0.25) n.dir = ['down', 'left', 'right', 'up'][Math.floor(Math.random() * 4)];
+        return;
+      }
+      var sx = Math.floor(n.x / T), sy = Math.floor(n.y / T);
+      var goal = null;
+      if (def.patrol && def.patrol.length) {
+        n.patrolIdx = (n.patrolIdx + 1) % def.patrol.length;
+        goal = def.patrol[n.patrolIdx];
+      } else {
+        var room = def.room ? roomOf(def.room) : null;
+        var R = def.range || 2;
+        for (var tries = 0; tries < 12 && !goal; tries++) {
+          var gx = def.x + Math.round(rand(-R, R)), gy = def.y + Math.round(rand(-R, R));
+          if (isBlocked(gx, gy)) continue;
+          if (gx === sx && gy === sy) continue;
+          if (room && (gx < room.x || gx >= room.x + room.w || gy < room.y || gy >= room.y + room.h)) continue;
+          goal = [gx, gy];
+        }
+      }
+      if (!goal) { n.idle = rand(1, 2); return; }
+      var tiles = findPath(sx, sy, [goal]);
+      if (tiles && tiles.length > 1) n.pts = pathToPoints(tiles);
+      else n.idle = rand(1, 2);
+    }
+
+    // ---------- 繪製 ----------
+    function draw() {
+      if (!view.cssW || !staticLayer) return;
+      var dpr = view.dpr, z = view.zoom, zd = z * dpr;
+      // 對齊裝置像素，避免畫面抖動
+      var cx = Math.round(cam.x * zd) / zd, cy = Math.round(cam.y * zd) / zd;
+      var vw = view.cssW / z, vh = view.cssH / z;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#1d2230';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // 靜態圖層：只貼看得到的部分
+      var x0 = Math.max(0, cx), y0 = Math.max(0, cy);
+      var x1 = Math.min(MAPW, cx + vw), y1 = Math.min(MAPH, cy + vh);
+      if (x1 > x0 && y1 > y0) {
+        var S = staticScale;
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(staticLayer,
+          x0 * S, y0 * S, (x1 - x0) * S, (y1 - y0) * S,
+          (x0 - cx) * zd, (y0 - cy) * zd, (x1 - x0) * zd, (y1 - y0) * zd);
+      }
+      ctx.setTransform(zd, 0, 0, zd, -cx * zd, -cy * zd);
+
+      // 點擊位置提示
+      if (tapMark) {
+        var ta = tapMark.t / 0.6;
+        ctx.strokeStyle = 'rgba(255,255,255,' + (0.8 * ta) + ')';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(tapMark.x, tapMark.y, 6 + (1 - ta) * 8, (6 + (1 - ta) * 8) * 0.55, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // 人物（依 y 排序）
+      var ents = [{ id: 'ayi', o: player, npc: false }];
+      for (var i = 0; i < npcs.length; i++) ents.push({ id: npcs[i].id, o: npcs[i], npc: true });
+      ents.sort(function (a, b) { return a.o.y - b.o.y; });
+      var Art = G.Art;
+      for (i = 0; i < ents.length; i++) {
+        var e = ents[i].o;
+        if (e.x < cx - 40 || e.x > cx + vw + 40 || e.y < cy - 20 || e.y > cy + vh + 60) continue;
+        if (Art && Art.drawPerson) {
+          ctx.save();
+          try { Art.drawPerson(ctx, ents[i].id, e.x, e.y, { dir: e.dir, walking: e.walking, phase: e.phase, scale: 1 }); }
+          catch (err) { console.error('drawPerson', ents[i].id, err); }
+          ctx.restore();
+        } else {
+          ctx.fillStyle = ents[i].npc ? '#7a6' : '#36c';
+          ctx.fillRect(e.x - 10, e.y - 40, 20, 40);
+        }
+      }
+
+      // NPC 名牌與對話泡泡
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (i = 0; i < npcs.length; i++) {
+        var n = npcs[i];
+        if (n.x < cx - 80 || n.x > cx + vw + 80 || n.y < cy - 20 || n.y > cy + vh + 80) continue;
+        ctx.font = 'bold 10px ' + FONT;
+        ctx.lineWidth = 3;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(20,24,34,0.85)';
+        ctx.fillStyle = '#fff';
+        ctx.strokeText(charName(n.id), n.x, n.y - 56);
+        ctx.fillText(charName(n.id), n.x, n.y - 56);
+        if (n.bubble) drawBubble(n, cx, vw);
+      }
+
+      // 互動目標提示（跳動的 ▼）
+      if (nearTarget && !locked) {
+        var p, mx, my;
+        if (nearTarget.kind === 'npc') {
+          var nn = npcById(nearTarget.id);
+          mx = nn.x; my = nn.y - 70;
+          if (nn.bubble) my = nn.y - 56; // 有泡泡時放名牌旁邊避免重疊
+          if (nn.bubble) mx = nn.x + 26;
+        } else {
+          p = nearTarget.prop;
+          mx = (p.x + p.w / 2) * T; my = p.y * T - 6;
+          // 物件高光
+          ctx.strokeStyle = 'rgba(255,215,80,' + (0.55 + 0.3 * Math.sin(time * 5)) + ')';
+          ctx.lineWidth = 2;
+          roundRect(ctx, p.x * T + 1, p.y * T + 1, p.w * T - 2, p.h * T - 2, 5);
+          ctx.stroke();
+        }
+        var bob = Math.sin(time * 6) * 3;
+        ctx.font = 'bold 14px ' + FONT;
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(30,25,10,0.9)';
+        ctx.fillStyle = '#ffd34d';
+        ctx.strokeText('▼', mx, my + bob);
+        ctx.fillText('▼', mx, my + bob);
+      }
+
+      // 浮動文字
+      ctx.font = 'bold 13px ' + FONT;
+      ctx.lineWidth = 3;
+      for (i = 0; i < floats.length; i++) {
+        var fl = floats[i];
+        var k = fl.t / fl.life;
+        var alpha = k < 0.65 ? 1 : 1 - (k - 0.65) / 0.35;
+        var fy = player.y - 56 - fl.slot * 16 - k * 26;
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.strokeStyle = 'rgba(15,18,26,0.9)';
+        ctx.fillStyle = fl.color || '#fff';
+        ctx.strokeText(fl.text, player.x, fy);
+        ctx.fillText(fl.text, player.x, fy);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawBubble(n, cx, vw) {
+      var b = n.bubble;
+      ctx.font = '11px ' + FONT;
+      if (!b.lines) {
+        var maxW = 132, lines = [], cur = '';
+        for (var i = 0; i < b.text.length; i++) {
+          var t = cur + b.text.charAt(i);
+          if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = b.text.charAt(i); }
+          else cur = t;
+        }
+        if (cur) lines.push(cur);
+        var w = 0;
+        lines.forEach(function (l) { w = Math.max(w, ctx.measureText(l).width); });
+        b.lines = lines; b.w = w + 14; b.h = lines.length * 14 + 10;
+      }
+      var a = Math.min(1, b.t / 0.25, (BARK_TIME - b.t) / 0.15 + 0.2);
+      var bx = clamp(n.x - b.w / 2, cx + 4, cx + vw - b.w - 4);
+      var by = n.y - 65 - b.h;
+      ctx.globalAlpha = Math.max(0, Math.min(1, a));
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      roundRect(ctx, bx + 1, by + 2, b.w, b.h, 7); ctx.fill();
+      ctx.fillStyle = '#fffdf6';
+      roundRect(ctx, bx, by, b.w, b.h, 7); ctx.fill();
+      // 尾巴
+      var tx = clamp(n.x, bx + 10, bx + b.w - 10);
+      ctx.beginPath(); ctx.moveTo(tx - 5, by + b.h - 1); ctx.lineTo(tx + 5, by + b.h - 1); ctx.lineTo(tx, by + b.h + 6); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(40,40,50,0.35)';
+      ctx.lineWidth = 1;
+      roundRect(ctx, bx, by, b.w, b.h, 7); ctx.stroke();
+      ctx.fillStyle = '#2a2a33';
+      ctx.textAlign = 'left';
+      for (var j = 0; j < b.lines.length; j++) ctx.fillText(b.lines[j], bx + 7, by + 5 + 7 + j * 14);
+      ctx.textAlign = 'center';
+      ctx.globalAlpha = 1;
+    }
+
+    // ---------- 主迴圈 ----------
+    function frame(now) {
+      if (!running) return;
+      raf = 0;
+      if (document.hidden) return; // visibilitychange 會再叫醒
+      var dt = lastT ? (now - lastT) / 1000 : 0;
+      lastT = now;
+      if (dt > 0.05) dt = 0.05;
+      if (dt < 0) dt = 0;
+      update(dt);
+      draw();
+      raf = requestAnimationFrame(frame);
+    }
+    function onVis() {
+      if (document.hidden) {
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        keys = {};
+      } else if (running && !raf) {
+        lastT = 0;
+        raf = requestAnimationFrame(frame);
+      }
+    }
+
+    // ---------- 掛事件 ----------
+    var ro = null;
+    canvas.style.display = 'block';
+    canvas.style.touchAction = 'none';
+    if (!canvas.style.width) canvas.style.width = '100%';
+    if (!canvas.style.height) canvas.style.height = '100%';
+    canvas.addEventListener('pointerdown', canvasDown);
+    if (joyEl) {
+      joyEl.style.touchAction = 'none';
+      joyEl.addEventListener('pointerdown', joyDown);
+      joyEl.addEventListener('pointermove', joyMoveH);
+      joyEl.addEventListener('pointerup', joyUp);
+      joyEl.addEventListener('pointercancel', joyUp);
+      joyEl.addEventListener('lostpointercapture', joyUp);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onVis);
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(function () { resize(); });
+      ro.observe(canvas);
+    } else {
+      window.addEventListener('resize', resize);
+    }
+
+    var api = {
+      start: function () {
+        if (running) return;
+        running = true;
+        resize();
+        lastT = 0;
+        if (!document.hidden) raf = requestAnimationFrame(frame);
+      },
+      stop: function () {
+        running = false;
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      },
+      setLocked: function (v) {
+        locked = !!v;
+        if (locked) {
+          keys = {};
+          path = null;
+          joyRelease();
+          player.walking = false;
+        }
+      },
+      isLocked: function () { return locked; },
+      resetPlayer: function () {
+        player.x = spawnX; player.y = spawnY; player.dir = 'down'; player.walking = false;
+        path = null; keys = {};
+        clampCam(true);
+        computeNear();
+      },
+      interact: function () {
+        if (locked) return;
+        path = null;
+        computeNear();
+        if (nearTarget) fireInteract(nearTarget);
+      },
+      floatText: function (text, color) {
+        // 疊加：找一個沒人用的層
+        var used = {};
+        floats.forEach(function (f) { if (f.t < 0.9) used[f.slot] = 1; });
+        var slot = 0;
+        while (used[slot]) slot++;
+        floats.push({ text: String(text), color: color || '#fff', t: 0, life: 1.5, slot: slot });
+      },
+      setWorkshop: function (id) {
+        if (id === workshop) return;
+        workshop = id || null;
+        if (view.cssW) { buildStatic(); if (!running) draw(); }
+      },
+      getNear: function () { return nearTarget; },
+      resize: resize,
+      // 額外：拆掉所有事件（換畫面時可用）
+      destroy: function () {
+        api.stop();
+        canvas.removeEventListener('pointerdown', canvasDown);
+        if (joyEl) {
+          joyEl.removeEventListener('pointerdown', joyDown);
+          joyEl.removeEventListener('pointermove', joyMoveH);
+          joyEl.removeEventListener('pointerup', joyUp);
+          joyEl.removeEventListener('pointercancel', joyUp);
+          joyEl.removeEventListener('lostpointercapture', joyUp);
+        }
+        window.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('keyup', onKeyUp);
+        window.removeEventListener('blur', onBlur);
+        document.removeEventListener('visibilitychange', onVis);
+        if (ro) ro.disconnect(); else window.removeEventListener('resize', resize);
+      },
+      // 除錯／測試用
+      _debug: { player: player, npcs: npcs, cam: cam, view: view, isBlocked: isBlocked, findPath: findPath, getPath: function () { return path; }, tap: onTap }
+    };
+    return api;
+  }
+
+  G.World = { create: create };
+})(typeof window !== 'undefined' ? window : globalThis);

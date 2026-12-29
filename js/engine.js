@@ -264,22 +264,53 @@
     return fx;
   }
 
+  /* 執行單一行動，並在行動用完時開始事件。 */
+  function doAction(s, act) {
+    if (s.phase !== 'plan') return { ok: false, reason: '現在不能行動' };
+    if (s.actions.length >= s.slots) return { ok: false, reason: '這個月的行動用完了' };
+    var can = canDoAction(s, act && act.id);
+    if (!can.ok) return { ok: false, reason: can.reason };
+    var deltas = applyFx(s, actionFx(s, act), {});
+    if (act.id === 'work') s.m.work++;
+    if (act.id === 'study') s.m.studies++;
+    if (act.id === 'talk') s.m.talks++;
+    s.actions.push(act);
+    var name = D.actions[act.id].name;
+    if (act.id === 'talk' && act.target && D.characters[act.target]) {
+      name += '（' + D.characters[act.target].name + '）';
+    }
+    addLog(s, '行動：' + name);
+    var monthDone = s.actions.length >= s.slots;
+    if (monthDone) beginEvents(s);
+    return { ok: true, deltas: deltas, monthDone: monthDone, left: s.slots - s.actions.length };
+  }
+
+  /* 提早結束排行動階段。 */
+  function skipRest(s) {
+    if (s.phase !== 'plan') return false;
+    addLog(s, '提早熄燈。');
+    beginEvents(s);
+    return true;
+  }
+
   /* actions: [{ id, target }] */
   function submitActions(s, actions) {
     if (s.phase !== 'plan') throw new Error('目前不是排行動的階段');
     var deltas = {};
-    var done = [];
     actions.slice(0, s.slots).forEach(function (act) {
-      if (!act || !canDoAction(s, act.id).ok) return; // 不存在或錢不夠的行動直接略過
-      done.push(act);
-      applyFx(s, actionFx(s, act), deltas);
-      if (act.id === 'work') s.m.work++;
-      if (act.id === 'study') s.m.studies++;
-      if (act.id === 'talk') s.m.talks++;
+      var result = doAction(s, act);
+      if (!result.ok) return;
+      Object.keys(result.deltas).forEach(function (k) {
+        var v = result.deltas[k];
+        if (v && typeof v === 'object') {
+          deltas[k] = deltas[k] || {};
+          Object.keys(v).forEach(function (sub) { add(deltas[k], sub, v[sub]); });
+        } else {
+          add(deltas, k, v);
+        }
+      });
     });
-    s.actions = done;
-    addLog(s, '本月行動：' + done.map(function (a) { return D.actions[a.id].name; }).join('、'));
-    beginEvents(s);
+    if (s.phase === 'plan') beginEvents(s);
     return deltas;
   }
 
@@ -500,7 +531,7 @@
     CFG: CFG, LABELS: LABELS, GRADE_NAME: GRADE_NAME,
     newState: newState, getChapter: getChapter, rand: rand,
     checkReq: checkReq, canDoAction: canDoAction, actionFx: actionFx,
-    submitActions: submitActions, resolveSick: resolveSick,
+    submitActions: submitActions, doAction: doAction, skipRest: skipRest, resolveSick: resolveSick,
     currentEvent: currentEvent, choicesOf: choicesOf, choose: choose,
     nextMonth: nextMonth, buy: buy, useItem: useItem,
     monthScores: monthScores, violationChance: violationChance, workAvg: workAvg,
