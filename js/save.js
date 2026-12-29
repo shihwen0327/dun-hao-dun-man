@@ -1,0 +1,131 @@
+/*
+ * 存檔：localStorage
+ *   dhdm_auto        自動存檔
+ *   dhdm_slot1~3     手動存檔
+ *   dhdm_meta        跨輪資料（結局圖鑑、成就）
+ * 每份存檔都帶版本號 v，讀取時會自動升級舊版本。
+ */
+(function (G) {
+  'use strict';
+  var VERSION = 1;
+  var PREFIX = 'dhdm_';
+  var CODE_HEAD = 'DHDM';
+
+  // localStorage 不能用時（例如隱私模式），退回記憶體，至少不會當掉
+  var mem = {};
+  var store = (function () {
+    try {
+      var ls = G.localStorage;
+      ls.setItem(PREFIX + 'test', '1');
+      ls.removeItem(PREFIX + 'test');
+      return ls;
+    } catch (e) {
+      return {
+        getItem: function (k) { return k in mem ? mem[k] : null; },
+        setItem: function (k, v) { mem[k] = String(v); },
+        removeItem: function (k) { delete mem[k]; }
+      };
+    }
+  })();
+
+  // 各版本升級函式：MIGRATIONS[n] 把 v=n 的存檔升到 v=n+1
+  var MIGRATIONS = {};
+
+  function migrate(state) {
+    if (!state || typeof state !== 'object') throw new Error('存檔內容損毀');
+    var v = state.v || 1;
+    if (v > VERSION) throw new Error('這份存檔來自較新版本的遊戲（v' + v + '），請先更新遊戲');
+    while (v < VERSION) {
+      if (!MIGRATIONS[v]) throw new Error('無法升級 v' + v + ' 的存檔');
+      state = MIGRATIONS[v](state);
+      v++;
+      state.v = v;
+    }
+    return state;
+  }
+
+  function keyOf(slot) { return PREFIX + (slot === 'auto' ? 'auto' : 'slot' + slot); }
+
+  function write(slot, state) {
+    var payload = { v: VERSION, at: Date.now(), month: state.month, grade: state.grade, state: state };
+    store.setItem(keyOf(slot), JSON.stringify(payload));
+  }
+
+  function readPayload(slot) {
+    var raw = store.getItem(keyOf(slot));
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch (e) { return null; }
+  }
+
+  function read(slot) {
+    var p = readPayload(slot);
+    if (!p) return null;
+    return migrate(p.state);
+  }
+
+  function info(slot) {
+    var p = readPayload(slot);
+    if (!p) return null;
+    return { at: p.at, month: p.month, grade: p.grade };
+  }
+
+  function remove(slot) { store.removeItem(keyOf(slot)); }
+
+  /* ───── 存檔碼：DHDM1.<base64>.<檢查碼> ───── */
+  function hash(str) {
+    var h = 5381;
+    for (var i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(16);
+  }
+  function b64encode(str) { return G.btoa(unescape(encodeURIComponent(str))); }
+  function b64decode(str) { return decodeURIComponent(escape(G.atob(str))); }
+
+  function exportCode(state) {
+    var body = b64encode(JSON.stringify(state));
+    return CODE_HEAD + VERSION + '.' + body + '.' + hash(body);
+  }
+
+  function importCode(code) {
+    code = String(code || '').replace(/\s+/g, '');
+    var parts = code.split('.');
+    if (parts.length !== 3 || parts[0].indexOf(CODE_HEAD) !== 0) throw new Error('存檔碼格式不對');
+    if (hash(parts[1]) !== parts[2]) throw new Error('存檔碼不完整或被改過（檢查碼不符）');
+    var state;
+    try { state = JSON.parse(b64decode(parts[1])); } catch (e) { throw new Error('存檔碼內容無法讀取'); }
+    return migrate(state);
+  }
+
+  /* ───── 跨輪資料 ───── */
+  function meta() {
+    var raw = store.getItem(PREFIX + 'meta');
+    var m = null;
+    try { m = raw ? JSON.parse(raw) : null; } catch (e) { m = null; }
+    if (!m) m = { v: VERSION, endings: [], achievements: [], runs: 0 };
+    return m;
+  }
+  function saveMeta(m) { store.setItem(PREFIX + 'meta', JSON.stringify(m)); }
+  function unlockAchievements(ids) {
+    if (!ids || !ids.length) return;
+    var m = meta();
+    ids.forEach(function (id) { if (m.achievements.indexOf(id) < 0) m.achievements.push(id); });
+    saveMeta(m);
+  }
+  function unlockEnding(id) {
+    var m = meta();
+    if (m.endings.indexOf(id) < 0) m.endings.push(id);
+    saveMeta(m);
+  }
+  function countRun() {
+    var m = meta();
+    m.runs++;
+    saveMeta(m);
+  }
+
+  G.Save = {
+    VERSION: VERSION,
+    write: write, read: read, info: info, remove: remove,
+    exportCode: exportCode, importCode: importCode,
+    meta: meta, unlockAchievements: unlockAchievements, unlockEnding: unlockEnding, countRun: countRun
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = G.Save;
+})(typeof window !== 'undefined' ? window : globalThis);

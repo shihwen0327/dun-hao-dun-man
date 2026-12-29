@@ -1,0 +1,26 @@
+/* 結局與成就。結局判定條件在第二階段實作，第一階段只顯示圖鑑。 */
+(function (G) {
+  var D = (G.GAME_DATA = G.GAME_DATA || {});
+
+  D.endings = [
+    { id: 'relapse', name: '再度翻車', hidden: false, desc: '流量來得快，翻車更快。' },
+    { id: 'fullterm', name: '刑滿才出來', hidden: false, desc: '一天都沒少蹲。蹲好，蹲滿。' },
+    { id: 'king', name: '流量之王', hidden: false, desc: '從牢房回到首頁推薦。' },
+    { id: 'bento', name: '轉行賣便當', hidden: false, desc: '阿伯的滷肉，比你的實況還有人排隊。' },
+    { id: 'coach', name: '電競教練', hidden: false, desc: '你不再上場，但你教出了冠軍。' },
+    { id: 'writer', name: '獄中作家', hidden: false, desc: '一本書，把五十個月寫成暢銷書。' },
+    { id: 'office', name: '低調上班族', hidden: false, desc: '打卡、加班、沒人認得你。其實還不錯。' },
+    { id: 'forgotten', name: '被遺忘的人', hidden: false, desc: '出來那天，沒有人在門口。' },
+    { id: 'model', name: '監所之光', hidden: true, desc: '一級、零違規、作業冠軍。你回到監所，以講師身分。' },
+    { id: 'meme', name: '嘴砲宗師', hidden: true, desc: '你本人已經不重要了，你是一個迷因。' }
+  ];
+
+  D.achievements = [
+    { id: 'first_viol', name: '第一次違規', desc: '主管的筆記本上有你的名字了。' },
+    { id: 'sick', name: '病舍初體驗', desc: '體力或心情歸零，被送進病舍。' },
+    { id: 'chapter1', name: '撐過新收期', desc: '熬過前 6 個月。' },
+    { id: 'mouth100', name: '嘴砲滿點', desc: '嘴砲值達到 100。' },
+    { id: 'grade3', name: '升上第三級', desc: '累進處遇第一次升級。' },
+    { id: 'rich', name: '小資受刑人', desc: '勞作金累積超過 1,000 元。' }
+  ];
+})(typeof window !== 'undefined' ? window : globalThis);
