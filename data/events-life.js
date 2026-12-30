@@ -197,7 +197,7 @@
     choices: [
       { text: '報名接力，照配速跑', fx: { stamina: -5, mood: 4, social: 4, aff: { big: 4 } }, result: '你沒衝第一棒，卻把接棒交得很穩。' },
       { text: '當裁判記分，幫忙維持秩序', fx: { edu: 3, social: 3, stamina: 2, work: 1 }, result: '你發現看比賽比打比賽更能看懂人。' },
-      { text: '挑戰大隻的引體向上紀錄', fx: { stamina: -8, mood: 3, risk: 4, aff: { big: 2 } }, result: '大隻做了十二下。你做了三下，第四下做出求救表情。' }
+      { text: '挑戰大隻的引體向上紀錄', fx: { stamina: -8, mood: 3, aff: { big: 2 } }, result: '大隻做了十二下。你做了三下，第四下做出求救表情。' }
     ]
   });
   E.push({

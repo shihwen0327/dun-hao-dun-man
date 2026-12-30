@@ -217,7 +217,7 @@
     choices: [
       { text: '給他科學麵', req: { item: 'snack' }, fx: { item: { snack: -1 }, mood: -3, aff: { roach: 3 } },
         result: '他說：「是老董。不對，是小凱。等等，好像是我自己。」' },
-      { text: '「讓他們說，冠軍不怕黑粉。」', req: { stat: { mouth: { gte: 50 } } }, fx: { mood: 3, mouth: 2 },
+      { text: '「讓他們說，冠軍不怕黑粉。」', req: { stat: { mouth: { gte: 50 } } }, fx: { mood: -1, mouth: 2 },
         result: '蟑螂聳聳肩。你整個晚上都在猜是誰。' },
       { text: '不理他', fx: { edu: 1, aff: { roach: -2 } },
         result: '原來不想知道，也是一種本事。' }

@@ -17,7 +17,7 @@
   ];
 
   D.achievements = [
-    { id: 'first_viol', name: '第一次違規', desc: '主管的筆記本上有你的名字了。' },
+    { id: 'first_viol', name: '被記住了（不是好的那種）', desc: '主管的筆記本上有你的名字了。這種成就，不收集也沒關係。' },
     { id: 'sick', name: '病舍初體驗', desc: '體力或心情歸零，被送進病舍。' },
     { id: 'chapter1', name: '撐過新收期', desc: '熬過前 6 個月。' },
     { id: 'mouth100', name: '嘴砲滿點', desc: '嘴砲值達到 100。' },

@@ -87,7 +87,7 @@
     id: 'roach_2', who: 'roach', chainOnly: true, title: '輸贏一包麵', text: '蟑螂提議用泡麵當賭注，比誰先猜中晚餐菜色。\n你看著那包麵，覺得賭桌縮得很小，麻煩沒有。',
     choices: [
       { text: '不賭，叫他把泡麵收好', fx: { edu: 2, mood: -2, aff: { roach: -6 } }, chain: { id: 'roach_3', after: 4 }, result: '他嘟囔兩句，最後還是把麵收回去。' },
-      { text: '押一包，玩一局就停', req: { item: 'noodle' }, fx: { item: { noodle: -1 }, mood: 5, risk: 8, aff: { roach: 4 } }, chain: { id: 'roach_3', after: 3 }, result: '你猜對了菜色，沒猜到主管剛好路過。大家立刻散場。' },
+      { text: '押一包，玩一局就停', req: { item: 'noodle' }, fx: { item: { noodle: -1 }, risk: 8, aff: { roach: 4 } }, chain: { id: 'roach_3', after: 3 }, result: '你猜對了菜色，沒猜到主管剛好路過。大家立刻散場。' },
       { text: '「我只賭自己的判斷，不押東西。」', req: { stat: { mouth: { gte: 55 } } }, fx: { mouth: 2, mood: 3, aff: { roach: 2 } }, chain: { id: 'roach_3', after: 5 }, result: '蟑螂說這不叫賭。你說那正好。' }
     ]
   });

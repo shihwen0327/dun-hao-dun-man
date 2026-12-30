@@ -1310,3 +1310,36 @@ test('一個人關在違規舍時，不會抽到室友在場的事件', () => {
   assert.ok(mateEv);
   assert.strictEqual(E.isEligible ? E.isEligible(s, mateEv) : false, false);
 });
+
+test('關違規舍時，連鎖事件和派系事件也不會帶出室友場景', () => {
+  const mateEv = D.events.find((e) => e.chainOnly && D.characters[e.who] && D.characters[e.who].mate && (!e.prisons || e.prisons.indexOf('main') >= 0));
+  assert.ok(mateEv);
+  for (let seed = 1; seed <= 30; seed++) {
+    const s = E.newState(seed, { trait: 'none' });
+    while (s.phase === 'events') E.choose(s, 0);
+    s.month = 14; s.iso = true; s.isoNext = true;
+    s.queue.push({ id: mateEv.id, at: s.month });
+    if (s.fac) s.fac.tension = 999;
+    const pre = E.systemPre(s);
+    pre.forEach((id) => assert.ok(!/^fac_/.test(id), id));
+    D.events.filter((ev) => E.isEligible(s, ev, false)).forEach((ev) => {
+      const txt = (ev.title || '') + (ev.text || '');
+      assert.ok(!/室友|同學/.test(txt), ev.id);
+    });
+  }
+});
+
+test('新手前 3 場對決，每回合手上都有打中弱點的牌', () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const s = E.newState(seed, { trait: 'none' });
+    while (s.phase === 'events') E.choose(s, 0);
+    s.counts.duels = 0;
+    const opp = Object.keys(D.duelOpponents).find((k) => !D.duelOpponents[k].boss && !D.duelOpponents[k].hpFrom);
+    s.duel = E.startDuel(s, opp, {});
+    s.phase = 'duel';
+    const st = D.duelStances[s.duel.stance];
+    const hasHit = s.duel.hand.some((id) => !D.duelCards[id].block && (st.mul[id] || 1) >= 1.5);
+    const anyHitCard = Object.keys(D.duelCards).some((id) => !D.duelCards[id].block && (st.mul[id] || 1) >= 1.5);
+    if (anyHitCard) assert.ok(hasHit, 'seed ' + seed + ' stance ' + s.duel.stance);
+  }
+});

@@ -28,7 +28,7 @@
     START_ITEMS: { noodle: 1 },
     DECAY: { stamina: -3, mood: -2, social: -1 }, // 人際每月 -1：太久沒互動，交情會淡
     // 數值越高越難再往上（超過門檻後，加的量依「離 100 還有多遠」打折，最少 0.25 倍）：避免中期就全部頂到 100
-    SOFTCAP: { edu: 60, social: 55, mouth: 75, mood: 70 },
+    SOFTCAP: { edu: 60, social: 55, mouth: 60, mood: 70 },
     SOFTCAP_MIN: 0.25,
     FANS_FLOOR: 20, // 粉絲掉到 20 以下就不再自然流失（剩下的是死忠粉）
     FANS_DECAY: -2,
@@ -81,7 +81,7 @@
     FF_STOP_VIOL: 2, // 快轉中被記到 2 次違規就停下來
     COACH_KAI: 60, // 教練結局：小凱好感門檻
     COACH_FANS: 30, // 教練結局：戰隊邀請路線的粉絲門檻
-    BOSS_LOSE_PENALTY: 20, // 假釋魔王打輸：改照書面通過率 −20% 擲骰
+    BOSS_LOSE_PENALTY: 35, // 假釋魔王打輸：改照書面通過率 −35% 擲骰（最低 5%）
     RESTITUTE_PER: 250, RESTITUTE_MAX: 12, // 賠償被害人：每 250 元假釋通過率 +1%，最多 +12%
     FORGOT_FANS: 25, FORGOT_LETTERS: 3, // 被遺忘的人：粉絲少、幾乎沒寫信、媽媽也沒撐
     KEY_EVENTS_EXTRA: 30, // 關鍵月份多一個事件的機率（%）：事件集中在親手玩的月份
@@ -973,8 +973,7 @@
     if (!ev.pre && allowPre) return false;
     if (ev.system) return false;
     if (!prisonOk(s, ev)) return false;
-    // 一個人關在違規舍時，不會發生需要室友在場的事件
-    if (s.iso && !s.out && D.characters && D.characters[ev.who] && D.characters[ev.who].mate) return false;
+    if (!soloOk(s, ev)) return false;
     var ch = chapterOf(s).id;
     if (ev.chapter && ev.chapter.indexOf(ch) < 0) return false;
     if (ev.month && !s.out && (s.month < ev.month[0] || s.month > ev.month[1])) return false;
@@ -998,6 +997,20 @@
     return true;
   }
 
+  /* 一個人關在違規舍時，不會發生需要室友在場的事件：
+   * 主角是室友、標了 mates:true、或內文提到室友／同學／這間監所的室友名字 */
+  function needsMates(ev) {
+    if (ev._mates != null) return ev._mates;
+    var c = D.characters || {}, names = ['室友', '同學', '全房', '舍房裡'];
+    for (var k in c) if (c[k] && c[k].mate && c[k].name) names.push(c[k].name);
+    var txt = (ev.title || '') + (ev.text || '');
+    ev._mates = !!(ev.mates || (c[ev.who] && c[ev.who].mate) || names.some(function (n) { return txt.indexOf(n) >= 0; }));
+    return ev._mates;
+  }
+  function soloOk(s, ev) {
+    return !(s.iso && !s.out && !ev.solo && needsMates(ev));
+  }
+
   function findEvent(id) {
     for (var i = 0; i < D.events.length; i++) if (D.events[i].id === id) return D.events[i];
     return null;
@@ -1008,7 +1021,7 @@
     // 先處理到期的連鎖事件
     s.queue = s.queue.filter(function (q) {
       var qe = findEvent(q.id);
-      if (q.at <= s.month && list.length < 2 && qe && prisonOk(s, qe)) {
+      if (q.at <= s.month && list.length < 2 && qe && prisonOk(s, qe) && soloOk(s, qe)) {
         list.push(q.id);
         return false;
       }
@@ -1071,7 +1084,8 @@
     var nm = s.name || DEFAULT_NAME;
     // 室友叫的暱稱「椅哥」：自己取名就用名字最後一個字＋哥（小明 → 明哥）
     var nick = nm === DEFAULT_NAME ? '椅哥' : Array.from(nm).slice(-1)[0] + '哥';
-    return String(str || '').replace(/阿椅|\{name\}|椅哥|\{nick\}/g, function (m) { return m === '阿椅' || m === '{name}' ? nm : nick; }).replace(/\{paroleLast\}/g, s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)).replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s))
+    return String(str || '').replace(/阿椅|\{name\}|椅哥|\{nick\}/g, function (m) { return m === '阿椅' || m === '{name}' ? nm : nick; }).replace(/\{paroleLast\}/g, s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s))
+      .replace(/\{paroleFallback\}/g, function () { return Math.max(5, (s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)) - CFG.BOSS_LOSE_PENALTY); }).replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s))
       .replace(/\{farmRate\}/g, s.tr ? farmRate(s) : '').replace(/\{farmLast\}/g, s.tr ? s.tr.lastRate : '')
       .replace(/\{prison\}/g, p ? p.name : '')
       .replace(/\{broker\}/g, (s.debt && D.characters[s.debt.from] ? D.characters[s.debt.from].name : (brokerOf(s) ? D.characters[brokerOf(s)].name : '中間人')))
@@ -1181,7 +1195,7 @@
       addLog(s, '假釋審查通過！' + (rate != null ? '（通過率 ' + rate + '%）' : ''));
       var away = s.prison && s.prison !== 'main';
       // 出監前夕（原監才有）排在通過之後，確保一定看得到
-      if (!away && findEvent('real_last_night') && s.seen.real_last_night == null) insertNext(s, 'real_last_night');
+      if (!away && !s.iso && findEvent('real_last_night') && s.seen.real_last_night == null) insertNext(s, 'real_last_night');
       insertNext(s, away ? 'parole_pass_away' : 'parole_pass');
     } else {
       s.parole.next = s.month + CFG.PAROLE_RETRY;
@@ -1241,6 +1255,23 @@
     if (!d.deck.length) { d.deck = shuffle(s, d.discard); d.discard = []; }
     if (d.deck.length) d.hand.push(d.deck.pop());
   }
+  /* 新手前 3 場（不含魔王）：手上至少保證有 1 張打中弱點的牌，不會輸得莫名其妙 */
+  function ensureHit(s, d) {
+    var o = D.duelOpponents[d.opp], st = D.duelStances[d.stance];
+    if (!st || o.boss || o.hpFrom || (s.counts.duels || 0) > 3) return;
+    var hit = function (id) { return !D.duelCards[id].block && (st.mul[id] || 1) >= 1.5; };
+    if (d.hand.some(hit)) return;
+    var pool = d.deck.indexOf ? d.deck : [], k = -1;
+    for (var j = pool.length - 1; j >= 0; j--) if (hit(pool[j])) { k = j; break; }
+    var src = pool;
+    if (k < 0) { src = d.discard; for (j = src.length - 1; j >= 0; j--) if (hit(src[j])) { k = j; break; } }
+    if (k < 0) return;
+    var slot = -1;
+    for (j = d.hand.length - 1; j >= 0; j--) if (!D.duelCards[d.hand[j]].block) { slot = j; break; }
+    if (slot < 0) slot = d.hand.length - 1;
+    var good = src.splice(k, 1)[0];
+    if (slot >= 0) { d.deck.unshift(d.hand[slot]); d.hand[slot] = good; } else d.hand.push(good);
+  }
   function pickStance(s, o, not) {
     var keys = Object.keys(o.stances).filter(function (k) { return k !== not; });
     var total = keys.reduce(function (t, k) { return t + o.stances[k]; }, 0);
@@ -1265,6 +1296,7 @@
     for (var i = 0; i < CFG.DUEL_HAND; i++) drawCard(s, d);
     d.stance = pickStance(s, o);
     s.counts.duels = (s.counts.duels || 0) + 1;
+    ensureHit(s, d);
     return d;
   }
   /* 對手這回合的攻擊力（魔王會翻違規紀錄） */
@@ -1327,6 +1359,7 @@
     drawCard(s, d);
     if (d.hand.length > hn && i < hn) d.hand.splice(i, 0, d.hand.pop());
     d.stance = pickStance(s, o, c.block ? d.stance : null);
+    ensureHit(s, d);
     var lines = D.duelStances[d.stance].lines || [];
     r.line = lines.length ? lines[Math.floor(rand(s) * lines.length)] : '';
     d.last = r;
@@ -1515,7 +1548,8 @@
     var p = s.parole;
     // 2020 年監獄行刑法修正後，假釋提報沒有級別門檻（級別只影響通過率）
     return !s.out && !p.passed && p.at == null && s.month >= CFG.PAROLE_MONTH && s.month >= p.next &&
-      s.month < sentenceEnd(s) - 1;
+      // 審查會要排在刑滿之前，還要留一點縮刑的餘裕（不然會「還沒審就出獄」）
+      s.month + CFG.PAROLE_REVIEW + 2 < sentenceEnd(s);
   }
 
   /* 假釋通過率（%）：看累進級別、教化、違規、家人支持、嘴砲 */
@@ -1555,7 +1589,7 @@
     out = out.concat(trEv);
     out = out.concat(marketPre(s));
     // 這個月有移監／遴選就不排派系衝突（不然遴選通過後，舊監所的衝突會跑到外役監）
-    if (!trEv.length) out = out.concat(factionPre(s));
+    if (!trEv.length && !s.iso) out = out.concat(factionPre(s));
     return out;
   }
 
@@ -1563,7 +1597,7 @@
   function marketPre(s) {
     var out = [];
     if (s.out || s.parole.passed) return out;
-    if (s.debt && s.month > s.debt.due && findEvent('bm_debt')) out.push('bm_debt');
+    if (s.debt && s.month > s.debt.due && !s.iso && findEvent('bm_debt')) out.push('bm_debt'); // 關違規舍時債主進不來，下個月再討
     if ((s.heat || 0) >= CFG.RAID_MIN && findEvent('bm_raid') && rand(s) * 100 < s.heat - CFG.RAID_MIN + 10) out.push('bm_raid');
     return out;
   }

@@ -335,7 +335,11 @@
     $('game').classList.add('hidden');
     $('title-screen').classList.remove('hidden');
     $('title-art').innerHTML = face('ayi', 120);
-    $('btn-continue').disabled = !S.info('auto');
+    var hasAuto = !!S.info('auto');
+    $('btn-continue').disabled = !hasAuto;
+    // 有自動存檔時「繼續」才是主按鈕，避免手快按到新遊戲蓋掉存檔
+    $('btn-continue').classList.toggle('primary', hasAuto);
+    $('btn-new').classList.toggle('primary', !hasAuto);
   }
 
   /* 監所裡用 D.map，出獄後換成外面的地圖 D.mapOut */
@@ -467,6 +471,13 @@
     if (fst && fst.standing === 'protected') parts.push({ v: -C.FAC_PROTECT, t: '有人罩你' });
     return parts.filter(function (x) { return Math.round(x.v * 10); }).sort(function (a, b) { return Math.abs(b.v) - Math.abs(a.v); });
   }
+  /* 數值已經很高時提醒：實際加的會比寫的少 */
+  function softNote(s, fx) {
+    var cap = (E.CFG && E.CFG.SOFTCAP) || {}, NM = { edu: '教化', social: '人際', mouth: '嘴砲', mood: '心情' }, hit = [];
+    for (var k in cap) if (fx && fx[k] > 0 && s.stats[k] > cap[k]) hit.push(NM[k] || k);
+    return hit.length ? hit.join('、') + '已經很高了，實際加的會比上面寫的少。' : '';
+  }
+
   function showRiskWhy(el) {
     var pop = $('gl-pop'), s = state;
     if (!pop || !s) return;
@@ -943,6 +954,10 @@
     if (state.stats.stamina < 30) out += '<p class="warn-line">⚠ 體力剩 ' + state.stats.stamina + '，再操下去要住病舍</p>';
     if (state.stats.mood < 30) out += '<p class="warn-line">⚠ 心情剩 ' + state.stats.mood + '，再悶下去要住病舍</p>';
     if (out) out += '<p class="note">可以換成「養生保命」方針，或這個月自己安排休息。</p>';
+    // 被遺忘的人：玩的時候就先提醒，不要到結局才知道
+    var E2 = E.CFG || {};
+    if (state.month >= 12 && state.stats.fans <= (E2.FORGOT_FANS || 25) + 5 && (state.counts.letters || 0) <= (E2.FORGOT_LETTERS || 3) && !state.flags.mom_good)
+      out += '<p class="warn-line">⚠ 外面快忘記你了：粉絲 ' + state.stats.fans + '、只寫過 ' + (state.counts.letters || 0) + ' 封信。寫信或寫企劃，出去才有人等你。</p>';
     return out;
   }
   function achBlock(list) {
@@ -1149,6 +1164,7 @@
       if (mg && !G.Minigames.has(mg)) mg = null;
       setDialog(head(dg.who, dg.title, '用掉 1 個時段（' + slotName(state.actions.length) + '）') +
         '<div class="ev-text">' + paras(dg.text) + '</div><p class="sub">一般效果：</p>' + preview +
+        (softNote(state, E.actionFx(state, dg.act)) ? '<p class="note">📉 ' + softNote(state, E.actionFx(state, dg.act)) + '</p>' : '') +
         (mg ? '<p class="note">🎮 有小遊戲（15～30 秒）：表現好會加成，表現差會打折，也可以跳過。</p>' : '') +
         (can.ok ? '' : '<p class="note warn">' + esc(can.reason) + '</p>') +
         foot('<div class="row-btns"><button class="btn" id="btn-no">算了</button>' +
@@ -1235,7 +1251,10 @@
         '<span class="key">' + (n + 1) + '</span>' + esc(ch.text) + (ch.duel ? ' <span class="tag duel-tag">🗯 對決</span>' : '') +
         (ch.ok ? '' : '<small class="lock">🔒 ' + esc(ch.reason) + '</small>') + '</button>';
     }).join('');
-    setDialog(head(evWho, ev.title, who + '・' + counter) +
+    // 最大的勝利時刻要有慶祝感
+    var CELEB = { parole_pass: '🎉 假釋通過！你要回家了', parole_pass_away: '🎉 假釋通過！你要回家了', o_day1: '🌤 出獄了！外面的空氣', real_last_night: '🌙 最後一晚' };
+    var celeb = CELEB[ev.id] ? '<div class="celebrate">' + CELEB[ev.id] + '</div>' : '';
+    setDialog(celeb + head(evWho, ev.title, who + '・' + counter) +
       '<div class="ev-text">' + paras(E.textOf(state, ev)) + '</div>' + foot('<div class="choices">' + choices + '</div>'), true);
     each($('dialog'), '[data-c]', function (b) {
       b.onclick = function () {
@@ -1611,7 +1630,8 @@
       '舍房派系：室友分成兩派（原監是老董的房長派、大隻的運動場派）。火藥味每月累積，爆發時要選邊站、兩邊都不幫，或用嘴砲調停。你這派占上風就有人罩（違規機率變低、心情好），被壓著打就會被排擠。點畫面上方的派系標籤可以看勢力。嚴管監所沒有派系。\n' +
       '開局特質：每局開始從 3 張特質挑 1 張。拿到特定結局或成就會解鎖更多特質。\n' +
       '移監：違規一年內 4 次會被移到嚴管監所；監所太擠可能被機動移到東部（會客變少）；二級以上又沒違規可以申請外役監（縮刑更快，但違規就退回）。\n' +
-      '累進處遇從第四級往第一級升，三級以上每月會縮短幾天刑期（越乖越短）。刑期過半、二級以上就能提報假釋，駁回要等 4 個月再送。\n' +
+      '累進處遇從第四級往第一級升，三級以上每月會縮短幾天刑期（越乖越短）。刑期過半就會提報假釋（級別越高越容易過），駁回要等 4 個月再送。審查會可以親自陳述：贏了直接過，輸了改用打折後的通過率擲骰；用保管金賠償被害人也會加分。\n' +
+      '教化、人際、嘴砲、心情越高越難再往上加；人際和粉絲不經營會慢慢掉。\n' +
       '出獄後換到外面的地圖，玩 6 個月復出：直播賺粉絲但可能翻車，假釋期間翻車 2 次會被撤銷假釋。最後依你的狀態決定結局。\n' +
       '工作台＝作業、角落＝摸魚、籃框／單槓＝運動、牆邊＝散步、床＝睡覺、書桌＝寫信／企劃、書＝讀書、室友＝打屁。合作社用下方按鈕填購物單（不花時段）。\n' +
       '體力或心情歸零會進病舍，下個月行動作廢。\n' +
@@ -1639,7 +1659,7 @@
   function init() {
     $('btn-new').onclick = function () {
       var go = newRun;
-      if (S.info('auto')) confirmBox('開新遊戲會覆蓋自動存檔（手動存檔不受影響）。', '開新遊戲', go); else go();
+      if (S.info('auto')) confirmBox('開新遊戲會覆蓋自動存檔（手動存檔不受影響）。', '確定蓋掉，開新遊戲', go); else go();
     };
     $('btn-continue').onclick = function () {
       try { startGame(S.read('auto')); } catch (e) { toast(e.message); }

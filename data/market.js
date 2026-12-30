@@ -83,7 +83,7 @@
 
   // 賠償被害人：把存下來的錢花在有意義的地方（假釋審查會看犯後態度）
   E.push({
-    id: 'pay_victims', who: 'guard', chapter: [2, 3], month: [8, 999], weight: 9, repeat: true, cooldown: 5,
+    id: 'pay_victims', who: 'guard', chapter: [2, 3], month: [8, 999], weight: 14, repeat: true, cooldown: 3,
     req: { money: { gte: 300 } },
     title: '被害人求償',
     text: '教誨師拿來一份文件：當年那場「抽獎直播」，有人匯的錢，是他打工存的。\n「你的保管金有一些。要不要先還一點？不是為了誰原諒你——是你欠的。」',
