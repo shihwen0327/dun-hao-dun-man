@@ -75,7 +75,8 @@ h1 { font-size: 2.2rem; letter-spacing: .2em; color: var(--accent); text-shadow:
 
 #stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px 8px; }
 .stat { position: relative; display: grid; grid-template-columns: 2.2em 1fr 1.7em; align-items: center; gap: 3px; font-size: .76rem; }
-.stat-label { color: var(--muted); }
+.stat-label { color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: clip; }
+html[lang=en] .stat { grid-template-columns: 3.3em 1fr 1.7em; }
 .stat-val { text-align: right; font-variant-numeric: tabular-nums; }
 .bar { display: block; height: 8px; background: #11131a; border: 1px solid #000; border-radius: 4px; overflow: hidden; }
 .bar.small { height: 7px; margin-top: 3px; }

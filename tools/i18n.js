@@ -77,9 +77,9 @@ function build(lang) {
   const w = JSON.parse(fs.readFileSync(path.join(I18N_DIR, lang + '.json'), 'utf8'));
   const D = loadData();
   const data = dataStrings(D);
-  const out = { defaultName: w.defaultName, nick: w.nick, defaultNick: w.defaultNick, glossary: w.glossary, ui: {}, data: {} };
+  const out = { defaultName: w.defaultName, nick: w.nick, defaultNick: w.defaultNick, hud: w.hud, glossary: w.glossary, ui: {}, data: {} };
   if (out.glossary) Object.keys(out.glossary).forEach((k) => { out.glossary[k] = back(out.glossary[k]); });
-  Object.keys(w.ui || {}).forEach((k) => { if (w.ui[k] != null && w.ui[k] !== '') out.ui[k] = back(w.ui[k]); });
+  Object.keys(w.ui || {}).forEach((k) => { if (w.ui[k] != null) out.ui[k] = back(w.ui[k]); });
   Object.keys(w.data || {}).forEach((k) => {
     const e = w.data[k];
     if (!e || e[1] == null || e[1] === '') return;
@@ -103,7 +103,7 @@ function check(langs) {
     const miss = [], stale = [], ph = [];
     ui.forEach((s) => {
       const tr = w.ui && w.ui[s];
-      if (tr == null || tr === '') miss.push('ui: ' + s);
+      if (tr == null) miss.push('ui: ' + s); // 空字串＝這段在該語言不用寫（例如「第 3 月」的「月」）
       else if (placeholders(forTranslator(s)) !== placeholders(tr)) ph.push('ui: ' + s + ' → ' + tr);
     });
     Object.keys(data).forEach((k) => {

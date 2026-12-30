@@ -50,6 +50,8 @@
     G.document.write('<script src="i18n/' + lang + '.js"><\/script>');
   }
 
+  /* 畫面上方數值的短名稱（英文字太長，手機放不下）；沒有就用原本的名稱 */
+  I.hud = function (k) { var d = dict(); return (d && d.hud && d.hud[k]) || null; };
   function dict() {
     if (I.dict) return I.dict;
     I.dict = (G.I18N_DICT && G.I18N_DICT[lang]) || null;

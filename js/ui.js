@@ -476,7 +476,7 @@ var _T = (typeof window !== 'undefined' ? window : globalThis)._T || function (s
     var stats = E.CFG.STAT_KEYS.map(function (k) {
       var v = s.stats[k];
       var low = (k === 'stamina' || k === 'mood') && v <= 20;
-      return '<div class="stat stat-' + k + (low ? ' low' : '') + '"><span class="stat-label">' + L[k] + '</span>' +
+      return '<div class="stat stat-' + k + (low ? ' low' : '') + '"><span class="stat-label" title="' + esc(L[k]) + '">' + esc((G.I18N && G.I18N.hud(k)) || L[k]) + '</span>' +
         '<span class="bar"><span class="fill" style="width:' + v + '%"></span></span>' +
         '<span class="stat-val">' + v + '</span><i class="delta" data-delta="' + k + '"></i></div>';
     }).join('');
