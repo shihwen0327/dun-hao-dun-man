@@ -133,6 +133,18 @@
     for (var k in GL_PAT) if (new RegExp('^' + GL_PAT[k] + '$').test(match)) return k;
     return null;
   }
+  /* 選項按鈕裡的名詞：不在字上加底線（怕手快誤觸），改在按鈕尾巴放一顆小 ❓，點了只跳解釋、不會選這個選項 */
+  function glChips(text) {
+    var re = glRegex();
+    if (!re) return '';
+    var seen = {}, out = [], m;
+    re.lastIndex = 0;
+    while ((m = re.exec(text)) && out.length < 2) {
+      var t = glTerm(m[0]);
+      if (t && !seen[t]) { seen[t] = true; out.push('<span class="gl gl-q" role="button" tabindex="0" data-gl="' + esc(t) + '" title="' + esc(t) + '是什麼？">❓' + esc(t) + '</span>'); }
+    }
+    return out.length ? ' ' + out.join(' ') : '';
+  }
   /* 在 root 裡把每個名詞第一次出現的地方包起來（按鈕、輸入框裡面不包，避免點了誤觸） */
   function glossify(root, used) {
     var re = glRegex();
@@ -1150,7 +1162,7 @@
       '💬 老粉_2019：「' + nm + '！！！真的是你」\n' +
       '💬 路過的：「這誰」\n' +
       '💬 呵：「坐過牢的也能開台喔？」\n' +
-      '💬 老粉_2019：「樓上閉嘴，他蹲滿了好嗎」\n' +
+      '💬 老粉_2019：「樓上閉嘴，人家蹲滿了好嗎」\n' +
       '💬 匿名觀眾：「所以裡面的泡麵好吃嗎」\n' +
       (fans >= 50 ? '同時在線數字一直跳，Ken 哥在鏡頭外比了一個「破紀錄」的手勢。' : fans >= 20 ? '同時在線不算多，但每一個留言你都看得完。' : '同時在線 7 人。其中一個是 Ken 哥，一個是你媽。') +
       '\n你深吸一口氣：「大家好，我回來了。」';
@@ -1273,7 +1285,7 @@
     var counter = state.evStage === 'pre' ? '月初' : '事件 ' + (state.evIndex + 1) + '/' + state.pending.length;
     var choices = E.choicesOf(state, ev).map(function (ch, n) {
       return '<button class="choice" data-c="' + ch.index + '"' + (ch.ok ? '' : ' disabled') + '>' +
-        '<span class="key">' + (n + 1) + '</span>' + esc(ch.text) + (ch.duel ? ' <span class="tag duel-tag">🗯 對決</span>' : '') +
+        '<span class="key">' + (n + 1) + '</span>' + esc(ch.text) + (ch.duel ? ' <span class="tag duel-tag">🗯 對決</span>' : '') + glChips(ch.text) +
         (ch.ok ? '' : '<small class="lock">🔒 ' + esc(ch.reason) + '</small>') + '</button>';
     }).join('');
     // 最大的勝利時刻要有慶祝感

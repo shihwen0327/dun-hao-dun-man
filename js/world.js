@@ -922,11 +922,14 @@
     }
 
     // ---------- 攝影機 ----------
+    // 地圖右上角有一排按鈕（約 52px 高）：攝影機可以往上多留這段空間，最上排的東西才不會被蓋住
+    var TOP_PAD_CSS = 52;
+    function topPad() { return TOP_PAD_CSS / view.zoom; }
     function camTarget() {
-      var vw = view.cssW / view.zoom, vh = view.cssH / view.zoom;
+      var vw = view.cssW / view.zoom, vh = view.cssH / view.zoom, tp = topPad();
       var tx = player.x - vw / 2, ty = player.y - 20 - vh / 2;
       tx = vw >= MAPW ? (MAPW - vw) / 2 : clamp(tx, 0, MAPW - vw);
-      ty = vh >= MAPH ? (MAPH - vh) / 2 : clamp(ty, 0, MAPH - vh);
+      ty = vh >= MAPH + tp ? (MAPH - vh) / 2 - tp / 2 : clamp(ty, -tp, MAPH - vh);
       return { x: tx, y: ty };
     }
     function clampCam(snap) {
@@ -934,7 +937,7 @@
       if (snap || cam.snap) { cam.x = t.x; cam.y = t.y; cam.snap = false; return; }
       var vw = view.cssW / view.zoom, vh = view.cssH / view.zoom;
       cam.x = vw >= MAPW ? t.x : clamp(cam.x, 0, MAPW - vw);
-      cam.y = vh >= MAPH ? t.y : clamp(cam.y, 0, MAPH - vh);
+      cam.y = vh >= MAPH + topPad() ? t.y : clamp(cam.y, -topPad(), MAPH - vh);
     }
 
     // ---------- 更新 ----------
