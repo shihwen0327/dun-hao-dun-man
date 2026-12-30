@@ -249,8 +249,8 @@
         result: '你傳訊息給大隻：「沒喝。」\n他回了一個字：「讚。」' },
       { text: '去，但只喝飲料', fx: { social: 4, mood: 3, stamina: -3 },
         result: '大家笑你變了。你說：「我是在裡面練的，你們不懂。」' },
-      { text: '去，喝到天亮', fx: { mood: 8, stamina: -10, social: 3, risk: 15 },
-        result: '隔天醒來，手機裡有一支你在 KTV 嗆全世界的影片。\n已經被轉傳了。' },
+      { text: '去，喝到天亮', fx: { mood: -3, stamina: -12, social: 2, fans: -3, risk: 15 },
+        result: '隔天宿醉到中午，頭痛得像被整個工場踩過。\n手機裡有一支你在 KTV 嗆全世界的影片，已經被轉傳了。' },
       { text: '拒絕，回家陪媽媽', fx: { mood: 4, edu: 2, social: -3 },
         result: '媽媽煮了一桌菜，問你怎麼沒出去。\n你說外面的菜沒有比較好吃。' }
     ]

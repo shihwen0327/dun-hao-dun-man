@@ -26,9 +26,13 @@
     START: { stamina: 70, mood: 50, social: 20, edu: 20, mouth: 80, fans: 70 },
     START_MONEY: 150,
     START_ITEMS: { noodle: 1 },
-    DECAY: { stamina: -3, mood: -2 },
-    FANS_DECAY: -4,
-    FANS_DECAY_WITH_PLAN: -2, // 企劃 ≥ 50 時
+    DECAY: { stamina: -3, mood: -2, social: -1 }, // 人際每月 -1：太久沒互動，交情會淡
+    // 數值越高越難再往上（超過門檻後，加的量依「離 100 還有多遠」打折，最少 0.25 倍）：避免中期就全部頂到 100
+    SOFTCAP: { edu: 60, social: 55, mouth: 75, mood: 70 },
+    SOFTCAP_MIN: 0.25,
+    FANS_FLOOR: 20, // 粉絲掉到 20 以下就不再自然流失（剩下的是死忠粉）
+    FANS_DECAY: -2,
+    FANS_DECAY_WITH_PLAN: -1, // 企劃 ≥ 50 時
     GRADE_NEED: { 4: 36, 3: 48, 2: 60 }, // 從該級升上去需要的分數
     RISK_BASE: 3,
     RISK_PER_MOUTH: 0.15,
@@ -74,9 +78,10 @@
     // 合作社：真實監所有每週消費上限，遊戲簡化成每月
     SHOP_CAP: 300, // 每月最多花 300 元
     USE_CAP: 6, // 自費物品每月最多用 6 次
-    FF_STOP_VIOL: 2,
+    FF_STOP_VIOL: 2, // 快轉中被記到 2 次違規就停下來
     COACH_KAI: 60, // 教練結局：小凱好感門檻
-    COACH_FANS: 30, // 教練結局：戰隊邀請路線的粉絲門檻 // 快轉中被記到 2 次違規就停下來
+    COACH_FANS: 30, // 教練結局：戰隊邀請路線的粉絲門檻
+    FORGOT_FANS: 25, FORGOT_LETTERS: 3, // 被遺忘的人：粉絲少、幾乎沒寫信、媽媽也沒撐
     KEY_EVENTS_EXTRA: 30, // 關鍵月份多一個事件的機率（%）：事件集中在親手玩的月份
     CHAPTERS: [
       { id: 1, name: '新收適應', from: 1, to: 6 },
@@ -311,7 +316,13 @@
     Object.keys(fx).forEach(function (k) {
       var v = fx[k];
       if (CFG.STAT_KEYS.indexOf(k) >= 0) {
-        var before = s.stats[k];
+        var before = s.stats[k], T = CFG.SOFTCAP[k];
+        if (v > 0 && T != null && before > T) {
+          s.acc = s.acc || {};
+          var raw = v * Math.max(CFG.SOFTCAP_MIN, (100 - before) / (100 - T)) + (s.acc[k] || 0);
+          v = Math.floor(raw);
+          s.acc[k] = raw - v; // 小數存起來，不會因為四捨五入永遠加不上去
+        }
         s.stats[k] = clamp(before + v, 0, 100);
         add(deltas, k, s.stats[k] - before);
       } else if (k === 'money') {
@@ -1049,7 +1060,10 @@
   function textOf(s, ev) { return fill(s, ev.text); }
   function fill(s, str) {
     var p = prisonOf(s);
-    return String(str || '').replace(/阿椅|\{name\}/g, s.name || DEFAULT_NAME).replace(/\{paroleLast\}/g, s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)).replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s))
+    var nm = s.name || DEFAULT_NAME;
+    // 室友叫的暱稱「椅哥」：自己取名就用名字最後一個字＋哥（小明 → 明哥）
+    var nick = nm === DEFAULT_NAME ? '椅哥' : Array.from(nm).slice(-1)[0] + '哥';
+    return String(str || '').replace(/阿椅|\{name\}/g, function () { return nm; }).replace(/椅哥|\{nick\}/g, function () { return nick; }).replace(/\{paroleLast\}/g, s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)).replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s))
       .replace(/\{farmRate\}/g, s.tr ? farmRate(s) : '').replace(/\{farmLast\}/g, s.tr ? s.tr.lastRate : '')
       .replace(/\{prison\}/g, p ? p.name : '')
       .replace(/\{broker\}/g, (s.debt && D.characters[s.debt.from] ? D.characters[s.debt.from].name : (brokerOf(s) ? D.characters[brokerOf(s)].name : '中間人')))
@@ -1081,7 +1095,7 @@
     s.seen[ev.id] = s.month;
     var resText = fill(s, c.result); // 先換好文字（還債後債主就清掉了）
     if (c.duel) { // 嘴砲對決：先打完，結果出來再繼續
-      addLog(s, '【' + ev.title + '】' + c.text);
+      addLog(s, '【' + fill(s, ev.title) + '】' + fill(s, c.text));
       s.duel = startDuel(s, c.duel.opp, { ev: ev.id, idx: idx });
       s.phase = 'duel';
       return { duel: true, result: '', deltas: {}, monthEnded: false };
@@ -1118,7 +1132,7 @@
     if (c.raid) deltas = mergeDeltas(deltas, raidResolve(s, c.raid));
     if (c.debt) deltas = mergeDeltas(deltas, debtResolve(s, c.debt));
     if (c.parole === 'roll') paroleDecide(s, rand(s) * 100 < (s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)));
-    addLog(s, '【' + ev.title + '】' + c.text);
+    addLog(s, '【' + fill(s, ev.title) + '】' + fill(s, c.text));
     var ended = advance(s);
     return { result: resText, deltas: deltas, monthEnded: ended };
   }
@@ -1404,7 +1418,8 @@
     var decay = {
       stamina: CFG.DECAY.stamina + traitMod(s, 'staminaDecay'),
       mood: CFG.DECAY.mood,
-      fans: Math.min(0, (s.plan >= 50 ? CFG.FANS_DECAY_WITH_PLAN : CFG.FANS_DECAY) + traitMod(s, 'fansDecay'))
+      social: CFG.DECAY.social,
+      fans: s.stats.fans <= CFG.FANS_FLOOR ? 0 : Math.min(0, (s.plan >= 50 ? CFG.FANS_DECAY_WITH_PLAN : CFG.FANS_DECAY) + traitMod(s, 'fansDecay'))
     };
     rep.decay = applyFx(s, decay, {});
 
@@ -1506,9 +1521,11 @@
     } else if (paroleEligible(s)) {
       out.push('parole_offer');
     }
-    if (!s.parole.passed) out = out.concat(transferPre(s));
+    var trEv = s.parole.passed ? [] : transferPre(s);
+    out = out.concat(trEv);
     out = out.concat(marketPre(s));
-    out = out.concat(factionPre(s));
+    // 這個月有移監／遴選就不排派系衝突（不然遴選通過後，舊監所的衝突會跑到外役監）
+    if (!trEv.length) out = out.concat(factionPre(s));
     return out;
   }
 
@@ -1622,7 +1639,8 @@
     if (((f.kai_coach && kaiAff >= CFG.COACH_KAI) || (f.team_offer && st.fans >= CFG.COACH_FANS)) && st.edu >= 50 && s.plan >= 40) return 'coach';
     if (st.edu >= 60 && (f.writer_deal || s.counts.letters >= 25)) return 'writer';
     if (f.bo_promise && s.mates.bo && s.mates.bo.aff >= 60) return 'bento';
-    if (st.fans <= 20 && st.social <= 30) return 'forgotten';
+    // 被遺忘：外面沒人記得、很少寫信、媽媽也沒幫你撐
+    if (st.fans <= CFG.FORGOT_FANS && (s.counts.letters || 0) <= CFG.FORGOT_LETTERS && !f.mom_good) return 'forgotten';
     if (s.out && s.out.type === 'full') return 'fullterm';
     return 'office';
   }
@@ -1715,7 +1733,7 @@
     prisonOf: prisonOf, workshopOf: workshopOf, scheduleOf: scheduleOf, slotNow: slotNow, areaOf: areaOf,
     talkTargets: talkTargets, farmRate: farmRate, farmEligible: farmEligible, transfer: transfer, prisonOk: prisonOk,
     planTransfer: planTransfer,
-    decideEnding: decideEnding, release: release, fill: fill, cleanName: cleanName, DEFAULT_NAME: DEFAULT_NAME,
+    decideEnding: decideEnding, release: release, cleanName: cleanName, DEFAULT_NAME: DEFAULT_NAME,
     textOf: textOf, fill: fill, finish: finish,
     checkReq: checkReq, canDoAction: canDoAction, actionFx: actionFx, minigameFor: minigameFor,
     submitActions: submitActions, doAction: doAction, skipRest: skipRest, resolveSick: resolveSick,
@@ -1726,7 +1744,7 @@
     traitOf: traitOf, traitUnlocked: traitUnlocked, offerTraits: offerTraits,
     traitMod: traitMod,
     patrolHere: patrolHere, sneakOffer: sneakOffer, sneakStart: sneakStart, sneakCancel: sneakCancel, sneakInfo: sneakInfo,
-    factionsOf: factionsOf, facOf: facOf, facStatus: facStatus, facMemberOf: facMemberOf, facDef: facDef,
+    factionsOf: factionsOf, facOf: facOf, systemPre: systemPre, facStatus: facStatus, facMemberOf: facMemberOf, facDef: facDef,
     brokerOf: brokerOf, brokerHere: brokerHere, eventWho: eventWho, duelWho: duelWho, findOffer: findOffer, marketOffers: marketOffers,
     startDuel: startDuel, duelPlay: duelPlay, cardPower: cardPower, duelMul: duelMul, duelRepeat: duelRepeat, buildDeck: buildDeck, duelAtk: duelAtk,
     decideKey: decideKey, setPolicy: setPolicy, policyAction: policyAction, fastForward: fastForward

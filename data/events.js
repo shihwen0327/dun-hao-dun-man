@@ -104,8 +104,8 @@
       { text: '不參賽，當阿伯的助手', fx: { social: 4, stamina: -2, aff: { bo: 10, lao: 2 } }, setFlag: 'bo_apprentice',
         result: '你負責切滷蛋。阿伯說你的刀工「有救」。\n這是他給人最高的評價。' },
       { text: '私下開賭盤，賭誰會贏', req: { stat: { mouth: { gte: 60 } } },
-        fx: { mood: 5, social: 3, mouth: 2, risk: 15, aff: { bo: -3 } },
-        result: '賭盤很熱絡，直到老董說：「這間不准賭，你想害大家被記？」\n你把下注的科學麵一包一包還回去。' }
+        fx: { mood: -2, social: -2, mouth: 2, risk: 15, aff: { bo: -3, lao: -3 } },
+        result: '賭盤很熱絡，直到老董說：「這間不准賭，你想害大家被記？」\n你把下注的科學麵一包一包還回去。還到最後一包，發現自己倒貼了一包。' }
     ]
   });
 
@@ -193,8 +193,8 @@
     choices: [
       { text: '照規定報廢', fx: { edu: 3, mood: -2, work: 1 },
         result: '你親手把它們倒進報廢桶。\n那一刻，你理解了什麼叫做「教化」。' },
-      { text: '偷吃一顆', fx: { mood: 6, risk: 12 },
-        result: '好吃。真的好吃。\n你嚼的時候，監視器的紅燈也在一閃一閃。' },
+      { text: '偷吃一顆', fx: { risk: 12, edu: -1 },
+        result: '好吃。真的好吃。\n你嚼的時候，監視器的紅燈也在一閃一閃。接下來一整天，你都在想那盞紅燈有沒有錄到。' },
       { text: '說服品管：「我是專業試吃員，讓我把關。」', req: { stat: { mouth: { gte: 70 } } },
         fx: { mood: 4, mouth: 3, edu: -1, risk: 6 },
         result: '品管差點被說服，直到你補了一句「我在外面試吃都有收錢」。' }

@@ -126,6 +126,7 @@
       v++;
       state.v = v;
     }
+    if (G.Engine && G.Engine.cleanName) state.name = G.Engine.cleanName(state.name); // 存檔碼可能被改過
     return state;
   }
 

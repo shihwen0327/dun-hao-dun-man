@@ -86,7 +86,7 @@
       intro: '兩邊的人都瞪著你：「你最好講得有道理。」' },
     farmboard: { who: 'board', name: '遴選委員', hpFrom: 'farm', hp: 135, atk: 9, rounds: 6, stances: { rule: 3, doubt: 2, gossip: 1 },
       intro: '外役監遴選面談。委員翻著你的資料：「說說看，為什麼我們該讓你去外役監？」' },
-    board: { who: 'board', name: '假釋審查委員會', hpFrom: 'parole', hp: 170, hpPer: 0.4, atk: 10, rounds: 8, boss: true, repeatMul: 0.5,
+    board: { who: 'board', name: '假釋審查委員會', hpFrom: 'parole', hp: 160, hpPer: 0.7, atk: 10, rounds: 8, boss: true, repeatMul: 0.5,
       stances: { doubt: 4, rule: 3, cold: 2, angry: 1 },
       rage: { atk: 4, line: '主任委員把你的違規紀錄攤在桌上：「那我們來談談這些。」' },
       intro: '長桌後面坐著五位委員。主任委員抬起頭：「阿椅，你有十分鐘。告訴我們，你為什麼值得提早出去。」' }

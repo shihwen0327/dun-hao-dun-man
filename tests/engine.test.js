@@ -1225,3 +1225,36 @@ test('主角名字：自己取的名字會換進事件文字，空白或怪字�
   const old = E.newState(6); old.v = 8; delete old.name;
   assert.strictEqual(S.migrate(old).name, '阿椅');
 });
+
+/* ───── 五種角度試玩抓到的 bug ───── */
+
+test('名字裡有 $ 也不會讓文字錯亂', () => {
+  const s = E.newState(5, { name: '$`王$$' });
+  assert.strictEqual(E.fill(s, '標題是阿椅近況'), '標題是' + s.name + '近況');
+});
+
+test('室友叫的暱稱「椅哥」會跟著名字換', () => {
+  assert.strictEqual(E.fill(E.newState(5, { name: '小明' }), '不愧是椅哥'), '不愧是明哥');
+  assert.strictEqual(E.fill(E.newState(5), '不愧是椅哥'), '不愧是椅哥');
+});
+
+test('紀錄裡的選項文字也會換掉佔位字和名字', () => {
+  const s = stateAt(30, 1);
+  s.name = '小強';
+  s.parole.lastRate = 55;
+  s.phase = 'events'; s.pending = ['parole_hearing']; s.evIndex = 0;
+  assert.strictEqual(E.currentEvent(s).id, 'parole_hearing');
+  E.choose(s, 1);
+  const txt = JSON.stringify(s.log);
+  assert.ok(!/\{paroleLast\}/.test(txt), '紀錄裡不該有 {paroleLast}');
+});
+
+test('外役監遴選那個月，不會同時排舊監所的派系衝突', () => {
+  const s = stateAt(20, 2);
+  s.prison = 'main';
+  s.tr.apply = s.month; // 這個月遴選面談
+  const f = E.facOf(s); f.tension = 99;
+  const pre = E.systemPre(s);
+  assert.ok(pre.indexOf('tr_farm_hearing') >= 0 || pre.some((id) => /^tr_/.test(id)));
+  assert.ok(!pre.some((id) => (D.events.find((e) => e.id === id) || {}).feud), '不該排派系衝突：' + pre.join(','));
+});

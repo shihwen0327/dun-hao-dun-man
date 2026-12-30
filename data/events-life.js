@@ -35,7 +35,7 @@
     choices: [
       { text: '留下來把標籤貼正', fx: { stamina: -4, edu: 3, work: 1, money: 25 }, result: '最後一盒端正得像要去參加面試。' },
       { text: '教新人看日期和批號', fx: { social: 4, edu: 3, mood: 2, work: 1, aff: { kai: 3 } }, result: '新人記住了流程。你記住自己也能教人。' },
-      { text: '趁主管不注意偷拿一塊試吃', fx: { mood: 5, stamina: 2, risk: 12, edu: -2 }, result: '甜味很短，監視器的紅燈很長。' }
+      { text: '趁主管不注意偷拿一塊試吃', fx: { risk: 12, edu: -2 }, result: '甜味很短，監視器的紅燈很長。' }
     ]
   });
   E.push({
