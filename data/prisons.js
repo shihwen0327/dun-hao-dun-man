@@ -6,6 +6,7 @@
  *   acts  這個時段能做的行動
  *   def   「照表操課」時自動做的行動
  *   talkRisk 這個時段聊天額外增加的違規機率（作業中聊天容易被記）
+ *   deal  私下交易：要這間監所的中間人（broker）在同一區才能做；作業時間交易，風聲多加 talkRisk
  * areas：區域 → 地圖上的房間、進場位置、有哪些人
  * reduce：累進處遇每月縮短刑期天數（外役監比較多）
  * visitMul：會客、回信事件的出現倍率（離家遠就少）
@@ -14,22 +15,22 @@
   var D = (G.GAME_DATA = G.GAME_DATA || {});
 
   var STD = [
-    { id: 'am', name: '上午', time: '08:00–11:30', area: 'factory', acts: ['work', 'slack', 'talk'], def: 'work', talkRisk: 4 },
-    { id: 'pm', name: '下午', time: '13:00–16:30', area: 'factory', acts: ['work', 'slack', 'talk'], def: 'work', talkRisk: 4 },
-    { id: 'out', name: '放封', time: '16:30–17:30', area: 'yard', acts: ['gym', 'talk', 'rest'], def: 'rest' },
-    { id: 'night', name: '晚上', time: '18:00–21:00', area: 'cell', acts: ['letter', 'study', 'plan', 'talk', 'sleep'], def: 'sleep' }
+    { id: 'am', name: '上午', time: '08:00–11:30', area: 'factory', acts: ['work', 'slack', 'talk', 'deal'], def: 'work', talkRisk: 4 },
+    { id: 'pm', name: '下午', time: '13:00–16:30', area: 'factory', acts: ['work', 'slack', 'talk', 'deal'], def: 'work', talkRisk: 4 },
+    { id: 'out', name: '放封', time: '16:30–17:30', area: 'yard', acts: ['gym', 'talk', 'rest', 'deal'], def: 'rest' },
+    { id: 'night', name: '晚上', time: '18:00–21:00', area: 'cell', acts: ['letter', 'study', 'plan', 'talk', 'sleep', 'deal'], def: 'sleep' }
   ];
   var STRICT = [
-    { id: 'am', name: '上午', time: '08:00–11:30', area: 'cell', acts: ['work', 'slack'], def: 'work' },
-    { id: 'pm', name: '下午', time: '13:00–16:30', area: 'cell', acts: ['work', 'slack'], def: 'work' },
+    { id: 'am', name: '上午', time: '08:00–11:30', area: 'cell', acts: ['work', 'slack', 'deal'], def: 'work', dealRisk: 4 },
+    { id: 'pm', name: '下午', time: '13:00–16:30', area: 'cell', acts: ['work', 'slack', 'deal'], def: 'work', dealRisk: 4 },
     { id: 'out', name: '放封', time: '16:30–17:00', area: 'yard', acts: ['gym', 'rest'], def: 'rest' },
-    { id: 'night', name: '晚上', time: '18:00–21:00', area: 'cell', acts: ['letter', 'study', 'plan', 'talk', 'sleep'], def: 'sleep' }
+    { id: 'night', name: '晚上', time: '18:00–21:00', area: 'cell', acts: ['letter', 'study', 'plan', 'talk', 'sleep', 'deal'], def: 'sleep' }
   ];
   var FARM = [
-    { id: 'am', name: '上午', time: '07:30–11:30', area: 'field', acts: ['work', 'slack', 'talk'], def: 'work', talkRisk: 2 },
-    { id: 'pm', name: '下午', time: '13:00–17:00', area: 'field', acts: ['work', 'slack', 'talk'], def: 'work', talkRisk: 2 },
-    { id: 'out', name: '自由活動', time: '17:00–18:30', area: 'grounds', acts: ['gym', 'talk', 'rest', 'plan'], def: 'rest' },
-    { id: 'night', name: '晚上', time: '18:30–21:30', area: 'dorm', acts: ['letter', 'study', 'plan', 'talk', 'sleep'], def: 'sleep' }
+    { id: 'am', name: '上午', time: '07:30–11:30', area: 'field', acts: ['work', 'slack', 'talk', 'deal'], def: 'work', talkRisk: 2 },
+    { id: 'pm', name: '下午', time: '13:00–17:00', area: 'field', acts: ['work', 'slack', 'talk', 'deal'], def: 'work', talkRisk: 2 },
+    { id: 'out', name: '自由活動', time: '17:00–18:30', area: 'grounds', acts: ['gym', 'talk', 'rest', 'plan', 'deal'], def: 'rest' },
+    { id: 'night', name: '晚上', time: '18:30–21:30', area: 'dorm', acts: ['letter', 'study', 'plan', 'talk', 'sleep', 'deal'], def: 'sleep' }
   ];
   // 違規舍：那個月只有 2 個時段，一個人關在房裡
   D.isoSchedule = [
@@ -41,7 +42,7 @@
 
   D.prisons = {
     main: {
-      name: '第九監所', short: '第九監', map: 'map', visitMul: 1, reduce: { 3: 2, 2: 4, 1: 6 },
+      name: '第九監所', short: '第九監', map: 'map', broker: 'roach', visitMul: 1, reduce: { 3: 2, 2: 4, 1: 6 },
       desc: '你一開始服刑的地方。六位室友都在這裡。',
       schedule: STD,
       areas: {
@@ -58,7 +59,7 @@
       }
     },
     far: {
-      name: '第十二監所（東部）', short: '十二監', map: 'mapFar', visitMul: 0.35, reduce: { 3: 2, 2: 4, 1: 6 },
+      name: '第十二監所（東部）', short: '十二監', map: 'mapFar', broker: 'pang', visitMul: 0.35, reduce: { 3: 2, 2: 4, 1: 6 },
       desc: '監所太擠被機動移過來的。離家很遠，媽媽來一趟要坐四個小時的火車。',
       schedule: STD,
       areas: {
@@ -71,7 +72,7 @@
       }
     },
     strict: {
-      name: '第三監所（嚴管）', short: '嚴管', map: 'mapStrict', visitMul: 0.5, reduce: { 3: 2, 2: 4, 1: 6 },
+      name: '第三監所（嚴管）', short: '嚴管', map: 'mapStrict', broker: 'mo', visitMul: 0.5, reduce: { 3: 2, 2: 4, 1: 6 },
       workshop: 'cellbag',
       desc: '一年內違規太多次被移過來。白天在舍房裡作業，放封不能聊天，主管盯得很緊。',
       schedule: STRICT,
@@ -85,7 +86,7 @@
       }
     },
     farm: {
-      name: '第九外役監（農場）', short: '外役監', map: 'mapFarm', visitMul: 1.5, riskMul: 0.3, reduce: { 4: 4, 3: 8, 2: 12, 1: 16 },
+      name: '第九外役監（農場）', short: '外役監', map: 'mapFarm', broker: 'tu', visitMul: 1.5, riskMul: 0.3, reduce: { 4: 4, 3: 8, 2: 12, 1: 16 },
       workshop: 'farm',
       desc: '表現好才進得來。白天在田裡工作，縮刑比較快，還能申請返家探視。違規就會被送回原監。',
       schedule: FARM,

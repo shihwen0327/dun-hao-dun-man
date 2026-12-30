@@ -6,8 +6,8 @@ const path = require('path');
 
 const root = path.join(__dirname, '..');
 const DATA = ['data/characters.js', 'data/items.js', 'data/events.js', 'data/events-mates.js', 'data/events-life.js',
-  'data/events-daily.js', 'data/events-out.js', 'data/events-transfer.js', 'data/events-prisons.js', 'data/events-duels.js', 'data/endings.js',
-  'data/map.js', 'data/outside.js', 'data/prisons.js', 'data/runs.js', 'data/duels.js'].filter((f) => require('fs').existsSync(path.join(root, f)));
+  'data/events-daily.js', 'data/events-out.js', 'data/events-transfer.js', 'data/events-prisons.js', 'data/events-duels.js', 'data/events-market.js', 'data/endings.js',
+  'data/map.js', 'data/outside.js', 'data/prisons.js', 'data/runs.js', 'data/duels.js', 'data/market.js'].filter((f) => require('fs').existsSync(path.join(root, f)));
 DATA.concat(['js/engine.js', 'js/save.js']).forEach((f) => require(path.join(root, f)));
 const D = globalThis.GAME_DATA;
 const E = globalThis.Engine;
@@ -27,8 +27,13 @@ function playRandom(seed, stopAt) {
       let ids = slot ? slot.acts.slice() : Object.keys(E.actionsOf(s));
       const pool = E.talkTargets(s);
       if (!pool.length) ids = ids.filter((x) => x !== 'talk');
+      const offers = E.brokerHere(s) ? E.marketOffers(s).filter((o) => o.ok) : [];
+      if (!offers.length) ids = ids.filter((x) => x !== 'deal');
       const id = ids[Math.floor(E.rand(s) * ids.length)];
-      const r = E.doAction(s, id === 'talk' ? { id, target: pool[Math.floor(E.rand(s) * pool.length)] } : { id });
+      let act = { id };
+      if (id === 'talk') act = { id, target: pool[Math.floor(E.rand(s) * pool.length)] };
+      if (id === 'deal') act = { id, target: E.brokerOf(s), deal: offers[Math.floor(E.rand(s) * offers.length)].id };
+      const r = E.doAction(s, act);
       if (!r.ok) E.skipRest(s);
     } else if (s.phase === 'sick') {
       E.resolveSick(s);
@@ -426,7 +431,7 @@ test('作息：每間監所 4 個時段都有區域，區域裡的室友都屬�
       const map = D[p.map];
       const rooms = a.rooms.map((id) => map.rooms.find((r) => r.id === id));
       rooms.forEach((r, i) => assert.ok(r, pid + ' 地圖缺房間 ' + a.rooms[i]));
-      sl.acts.filter((id) => id !== 'talk').forEach((id) => {
+      sl.acts.filter((id) => id !== 'talk' && id !== 'deal').forEach((id) => {
         const has = map.props.some((pr) => pr.act === id && rooms.some((r) => pr.x < r.x + r.w && pr.x + pr.w > r.x && pr.y < r.y + r.h && pr.y + pr.h > r.y));
         assert.ok(has, pid + ' ' + sl.name + ' 的區域裡沒有可以「' + id + '」的物件');
       });
@@ -654,7 +659,7 @@ test('開局特質：數值加減、整局修正、解鎖條件', () => {
   const start = E.offerTraits(fresh, () => 0, 99);
   assert.ok(start.length >= 3, '一開始至少 3 張');
   start.forEach((id) => assert.ok(!D.traits.find((t) => t.id === id).unlock));
-  const rich = { runs: 5, endings: ['office', 'king'], achievements: ['sick', 'scandal', 'parole_ok', 'first_viol'] };
+  const rich = { runs: 5, endings: ['office', 'king'], achievements: ['sick', 'scandal', 'parole_ok', 'first_viol', 'tycoon'] };
   assert.strictEqual(E.offerTraits(rich, () => 0, 99).length, D.traits.length, '條件都達成就全部解鎖');
   assert.strictEqual(E.offerTraits(rich, Math.random).length, 3);
 });
@@ -789,4 +794,117 @@ test('對決中存檔、讀檔可以接著打', () => {
   let g = 0;
   while (up.phase === 'duel' && g++ < 20) E.duelPlay(up, 0);
   assert.notStrictEqual(up.phase, 'duel');
+});
+
+/* ───── 黑市 ───── */
+
+/* 第 10 個月、原監、白天在工場（蟑螂在），手上有泡麵 */
+function marketState(noodle) {
+  const s = stateAt(10, 3);
+  s.phase = 'plan';
+  s.actions = [];
+  s.items.noodle = noodle == null ? 5 : noodle;
+  return s;
+}
+
+test('黑市：要中間人在同一區才能交易；買東西扣泡麵、加風聲', () => {
+  const s = marketState(5);
+  assert.strictEqual(E.brokerOf(s), 'roach');
+  assert.ok(E.brokerHere(s), '工場有蟑螂');
+  assert.strictEqual(E.canDoAction(s, 'deal', 'roach').ok, false, '沒選交易不行');
+  const r = E.doAction(s, { id: 'deal', target: 'roach', deal: 'mag' });
+  assert.ok(r.ok);
+  assert.strictEqual(s.items.noodle, 3);
+  assert.strictEqual(s.heat, 6 + 4, '作業時間交易風聲多 4');
+  assert.strictEqual(s.counts.deals, 1);
+  // 放封時間在運動場，蟑螂不在
+  E.doAction(s, { id: 'work' });
+  assert.strictEqual(E.brokerHere(s), false);
+  assert.match(E.canDoAction(s, 'deal', 'roach', 'mag').reason, /不在/);
+});
+
+test('黑市：泡麵不夠買不了、條件不夠不能接單；接單賺泡麵', () => {
+  const s = marketState(1);
+  assert.match(E.canDoAction(s, 'deal', 'roach', 'notes').reason, /泡麵不夠/);
+  s.stats.mouth = 30;
+  assert.strictEqual(E.canDoAction(s, 'deal', 'roach', 'hype').ok, false);
+  E.doAction(s, { id: 'deal', target: 'roach', deal: 'socks' });
+  assert.strictEqual(s.items.noodle, 2);
+});
+
+test('黑市：風聲提高違規機率、每月自然消退', () => {
+  const s = marketState(5);
+  s.stats.mouth = 50;
+  const base = E.violationChance(s);
+  s.heat = 50;
+  assert.strictEqual(E.violationChance(s), base + 50 * E.CFG.HEAT_RISK);
+  E.skipRest(s);
+  while (s.phase === 'events') E.choose(s, E.choicesOf(s, E.currentEvent(s)).find((c) => c.ok && !c.duel).index);
+  assert.strictEqual(s.phase, 'summary');
+  assert.strictEqual(s.heat, 50 - E.CFG.HEAT_DECAY);
+});
+
+test('黑市：借泡麵 → 到期被討債；可以還清或拖延；泡麵不夠不能還', () => {
+  const s = marketState(0);
+  E.doAction(s, { id: 'deal', target: 'roach', deal: 'loan' });
+  assert.strictEqual(s.items.noodle, 5);
+  assert.deepStrictEqual(s.debt, { amt: 7, due: 13, from: 'roach' });
+  assert.strictEqual(E.canDoAction(s, 'deal', 'roach', 'loan').ok, false, '還沒還不能再借');
+  // 第 14 個月月初來討債
+  const t = atEvent('bm_debt', null, (x) => { x.debt = { amt: 7, due: 13, from: 'roach' }; x.items.noodle = 3; });
+  assert.match(E.textOf(t, E.currentEvent(t)), /7 包/);
+  assert.strictEqual(E.choicesOf(t, E.currentEvent(t))[0].ok, false, '泡麵不夠還');
+  E.choose(t, 2); // 拖延
+  assert.strictEqual(t.debt.amt, 9);
+  const u = atEvent('bm_debt', null, (x) => { x.debt = { amt: 7, due: 13, from: 'roach' }; x.items.noodle = 10; });
+  const r = E.choose(u, 0);
+  assert.strictEqual(u.debt, null);
+  assert.strictEqual(u.items.noodle, 3);
+  assert.match(r.result, /蟑螂/, '結果文字換上債主名字');
+  // 系統會在到期後的月初安排討債
+  const v = marketState(0);
+  v.debt = { amt: 7, due: 9, from: 'roach' };
+  v.phase = 'summary';
+  E.nextMonth(v);
+  assert.ok(v.pending.indexOf('bm_debt') >= 0);
+});
+
+test('黑市：搜房——認了會記違規、多的泡麵沒收；推給中間人會掉好感', () => {
+  const s = atEvent('bm_raid', 0, (x) => { x.items.noodle = 9; x.heat = 70; });
+  assert.strictEqual(s.items.noodle, E.CFG.RAID_KEEP);
+  assert.strictEqual(s.violations, 1);
+  assert.strictEqual(s.heat, 10);
+  assert.ok(s.flags.raided);
+  const t = atEvent('bm_raid', 2, (x) => { x.heat = 70; x.mates.roach.aff = 50; });
+  assert.strictEqual(t.violations, 0);
+  assert.strictEqual(t.mates.roach.aff, 35);
+  // 風聲很大時，系統會安排搜房
+  let raided = 0;
+  for (let i = 0; i < 30; i++) {
+    const v = marketState(0);
+    v.rng = 1000 + i;
+    v.heat = 90;
+    v.phase = 'summary';
+    E.nextMonth(v);
+    if (v.pending.indexOf('bm_raid') >= 0) raided++;
+  }
+  assert.ok(raided > 5, '風聲 90 應該常被搜房：' + raided);
+});
+
+test('黑市：內線消息讓下一場對決冷靜 +15（用一次就沒了）', () => {
+  const a = atEvent('parole_hearing', 0, (x) => { x.parole.lastRate = 50; });
+  const b = atEvent('parole_hearing', 0, (x) => { x.parole.lastRate = 50; x.buffs.intel = true; });
+  assert.strictEqual(b.duel.coolMax, a.duel.coolMax + 15);
+  assert.strictEqual(b.buffs.intel, false);
+});
+
+test('v5 存檔可以升級到 v6（加上黑市欄位）', () => {
+  const s = E.newState(8);
+  delete s.heat; delete s.debt; delete s.buffs; delete s.counts.deals;
+  s.v = 5;
+  const up = S.importCode(S.exportCode(s));
+  assert.strictEqual(up.v, S.VERSION);
+  assert.strictEqual(up.heat, 0);
+  assert.strictEqual(up.debt, null);
+  assert.deepStrictEqual(up.buffs, {});
 });

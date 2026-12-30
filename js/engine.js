@@ -54,6 +54,11 @@
     DUEL_COOL: 40, // 冷靜的基本值
     DUEL_COOL_PER_MOOD: 0.3, // 心情每點加多少冷靜
     DUEL_BACKFIRE: 8, // 反效果扣自己多少冷靜
+    // 黑市
+    HEAT_RISK: 0.2, // 每點風聲，每月違規機率 +0.2%
+    HEAT_DECAY: 6, // 風聲每月自然消退
+    RAID_MIN: 25, // 風聲到多少開始可能被搜房
+    RAID_KEEP: 3, // 被搜房後最多留幾包泡麵（多的沒收）
     KEY_EVENTS_EXTRA: 30, // 關鍵月份多一個事件的機率（%）：事件集中在親手玩的月份
     CHAPTERS: [
       { id: 1, name: '新收適應', from: 1, to: 6 },
@@ -65,11 +70,11 @@
 
   var LABELS = {
     stamina: '體力', mood: '心情', social: '人際', edu: '教化', mouth: '嘴砲', fans: '粉絲',
-    money: '勞作金', plan: '企劃', risk: '違規風險', viol: '違規', work: '作業分'
+    money: '勞作金', plan: '企劃', risk: '違規風險', viol: '違規', work: '作業分', heat: '風聲'
   };
   var REASON_NAME = { far: '超額收容機動移監', viol: '違規太多移嚴管', farm: '入選外役監', back: '移回原監', kicked: '外役監違規退回' };
   var GRADE_NAME = { 4: '第四級', 3: '第三級', 2: '第二級', 1: '第一級' };
-  var COUNT_NAME = { letters: '寫信', streams: '直播', jobs: '打工' };
+  var COUNT_NAME = { letters: '寫信', streams: '直播', jobs: '打工', deals: '私下交易' };
 
   /* ───── 隨機數（固定種子，可重現） ───── */
   function rand(s) {
@@ -111,7 +116,7 @@
       if (c.mate) mates[id] = { aff: c.startAff || 30, arc: 0 };
     });
     var s = {
-      v: 5,
+      v: 6,
       seed: seed,
       rng: seed,
       month: 1,
@@ -146,7 +151,7 @@
       report: null,
       parole: { tries: 0, at: null, next: CFG.PAROLE_MONTH, passed: false },
       reducedDays: 0,
-      counts: { letters: 0, streams: 0, jobs: 0, duels: 0, duelWins: 0 },
+      counts: { letters: 0, streams: 0, jobs: 0, duels: 0, duelWins: 0, deals: 0 },
       letterMonths: [],
       out: null,
       ending: null,
@@ -155,7 +160,10 @@
       trait: null,
       ff: opts.classic ? null : { policy: 'steady', quiet: 0 },
       key: true,
-      duel: null
+      duel: null,
+      heat: 0,
+      debt: null,
+      buffs: {}
     };
     applyTrait(s, opts.trait);
     startMonth(s);
@@ -183,6 +191,7 @@
     if (!t) { s.trait = null; return; }
     Object.keys(t.fx || {}).forEach(function (k) {
       if (k === 'money') s.money += t.fx[k];
+      else if (k === 'noodle') s.items.noodle = (s.items.noodle || 0) + t.fx[k];
       else if (k === 'plan') s.plan = clamp(s.plan + t.fx[k], 0, 100);
       else if (s.stats[k] != null) s.stats[k] = clamp(s.stats[k] + t.fx[k], 0, 100);
     });
@@ -215,6 +224,7 @@
   function checkReq(s, req) {
     if (!req) return { ok: true };
     if (req.workshop && workshopOf(s) !== req.workshop) return { ok: false, reason: '工場不符' };
+    if (req.debtPay && (!s.debt || (s.items.noodle || 0) < s.debt.amt)) return { ok: false, reason: '泡麵不夠還（欠 ' + (s.debt ? s.debt.amt : 0) + ' 包）' };
     if (req.prison && [].concat(req.prison).indexOf(s.prison || 'main') < 0) return { ok: false, reason: '不在這間監所' };
     if (req.flag && !s.flags[req.flag]) return { ok: false, reason: '條件未達成' };
     if (req.notFlag && s.flags[req.notFlag]) return { ok: false, reason: '條件未達成' };
@@ -280,6 +290,10 @@
       } else if (k === 'risk') {
         s.m.risk += v;
         add(deltas, 'risk', v);
+      } else if (k === 'heat') {
+        var hb = s.heat || 0;
+        s.heat = clamp(hb + v, 0, 100);
+        add(deltas, 'heat', s.heat - hb);
       } else if (k === 'work') {
         s.m.workBonus += v;
         add(deltas, 'work', v);
@@ -469,9 +483,113 @@
     });
   }
 
-  function canDoAction(s, id, target) {
+  /* ───── 黑市 ───── */
+  function brokerOf(s) { var p = prisonOf(s); return (p && p.broker) || null; }
+  function brokerHere(s) { var b = brokerOf(s); return !!b && talkTargets(s).indexOf(b) >= 0; }
+  function findOffer(id) {
+    var list = (D.market && D.market.offers) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function noodles(s) { return s.items.noodle || 0; }
+  /* 事件頭像：whoBroker 的事件顯示債主／中間人 */
+  function eventWho(s, ev) {
+    if (ev && ev.whoBroker) return (s.debt && s.debt.from) || brokerOf(s) || ev.who;
+    return ev ? ev.who : 'sys';
+  }
+  function duelWho(s, o) {
+    if (o.who !== '@broker') return o.who;
+    return (s.debt && s.debt.from) || brokerOf(s) || 'roach';
+  }
+  function offerOk(s, of) {
+    if (of.noodle < 0 && noodles(s) < -of.noodle) return { ok: false, reason: '泡麵不夠（要 ' + (-of.noodle) + ' 包）' };
+    if (of.loan === 'repay') {
+      if (!s.debt) return { ok: false, reason: '你沒有欠債' };
+      if (noodles(s) < s.debt.amt) return { ok: false, reason: '泡麵不夠還（欠 ' + s.debt.amt + ' 包）' };
+    } else if (of.loan && s.debt) return { ok: false, reason: '先把上一筆還清' };
+    return checkReq(s, of.req);
+  }
+  /* 這個時段能做的交易清單（給畫面和模擬用） */
+  function marketOffers(s) {
+    return ((D.market && D.market.offers) || []).map(function (of) {
+      var r = offerOk(s, of);
+      return { id: of.id, ok: r.ok, reason: r.reason };
+    });
+  }
+  function dealFx(s, act, fx, slot) {
+    var of = findOffer(act.deal);
+    fx = Object.assign({}, of.fx || {});
+    var n = of.loan === 'repay' ? -(s.debt ? s.debt.amt : 0) : of.noodle;
+    if (n) fx.item = { noodle: n };
+    var heat = of.heat || 0;
+    if (slot && (slot.talkRisk || slot.dealRisk)) heat += slot.talkRisk || slot.dealRisk; // 作業時間交易比較容易被看到
+    var mul = traitMod(s, 'heatMul');
+    if (mul) heat = Math.round(heat * mul);
+    if (heat) fx.heat = heat;
+    if (act.target) { fx.aff = {}; fx.aff[act.target] = 2; } // 常來往的客人，中間人比較挺你
+    return fx;
+  }
+  function afterDeal(s, of) {
+    s.counts.deals = (s.counts.deals || 0) + 1;
+    if (of.loan === 'repay') { addLog(s, '還清了欠' + D.characters[s.debt.from].name + '的泡麵。'); s.debt = null; }
+    else if (of.loan) {
+      s.debt = { amt: of.loan.amt, due: s.month + of.loan.months, from: brokerOf(s) };
+      addLog(s, '跟' + D.characters[s.debt.from].name + '借了泡麵，第 ' + s.debt.due + ' 個月底前要還 ' + of.loan.amt + ' 包。');
+    }
+    if (of.buff) s.buffs[of.buff] = true;
+  }
+  /* 搜房結果：admit 認了／blame 推給中間人／duelWin・duelLose 對決結果 */
+  function raidResolve(s, kind) {
+    var d = {};
+    var lose = function () {
+      registerViolation(s, 'warn');
+      add(d, 'viol', 1);
+      var extra = Math.max(0, noodles(s) - CFG.RAID_KEEP);
+      if (extra) { s.items.noodle -= extra; d.item = { noodle: -extra }; }
+      s.heat = 10;
+    };
+    s.flags.raided = true;
+    if (kind === 'admit' || kind === 'duelLose') lose();
+    else if (kind === 'blame') {
+      var b = s.debt ? s.debt.from : brokerOf(s);
+      if (b && s.mates[b]) { s.mates[b].aff = clamp(s.mates[b].aff - 15, 0, 100); d.aff = {}; d.aff[b] = -15; }
+      s.heat = 15;
+    } else s.heat = 15;
+    return d;
+  }
+  /* 討債結果 */
+  function debtResolve(s, kind) {
+    var t = s.debt;
+    if (!t) return {};
+    var d = {}, from = t.from;
+    if (kind === 'pay') {
+      var n = Math.min(noodles(s), t.amt);
+      s.items.noodle -= n;
+      d.item = { noodle: -n };
+      s.debt = null;
+    } else if (kind === 'stall' || kind === 'duelLose') {
+      t.amt += 2;
+      t.due = s.month + (kind === 'stall' ? 2 : 1);
+      if (s.mates[from]) { var dec = kind === 'stall' ? 10 : 5; s.mates[from].aff = clamp(s.mates[from].aff - dec, 0, 100); d.aff = {}; d.aff[from] = -dec; }
+    } else if (kind === 'duelWin') {
+      t.amt = Math.ceil(t.amt / 2);
+      t.due = s.month + 2;
+    }
+    return d;
+  }
+
+  function canDoAction(s, id, target, deal) {
     var a = actionsOf(s)[id];
     if (!a) return { ok: false, reason: '未知行動' };
+    if (id === 'deal') {
+      if (s.out) return { ok: false, reason: '出獄了，不碰黑市' };
+      var slot0 = slotNow(s);
+      if (slot0 && slot0.acts.indexOf('deal') < 0) return { ok: false, reason: slot0.name + '時段不能私下交易' };
+      if (!brokerHere(s)) return { ok: false, reason: '中間人不在這裡' };
+      var of = findOffer(deal);
+      if (!of) return { ok: false, reason: '要選一筆交易' };
+      return offerOk(s, of);
+    }
     if (a.cost && s.money < a.cost) return { ok: false, reason: '勞作金不足' };
     var slot = slotNow(s);
     if (slot && slot.acts.indexOf(id) < 0) return { ok: false, reason: slot.name + '時段不能' + a.name };
@@ -487,6 +605,7 @@
     if (s.out) return outActionFx(s, act, fx);
     var slot = slotNow(s);
     if (slot && slot.talkRisk && act.id === 'talk') fx.risk = (fx.risk || 0) + slot.talkRisk;
+    if (act.id === 'deal') return dealFx(s, act, fx, slot);
     if (act.id === 'work') {
       var w = D.workshops[workshopOf(s)];
       fx.stamina = (fx.stamina || 0) + w.stamina;
@@ -540,7 +659,7 @@
   function doAction(s, act) {
     if (s.phase !== 'plan') return { ok: false, reason: '現在不能行動' };
     if (s.actions.length >= s.slots) return { ok: false, reason: '這個月的行動用完了' };
-    var can = canDoAction(s, act && act.id, act && act.target);
+    var can = canDoAction(s, act && act.id, act && act.target, act && act.deal);
     if (!can.ok) return { ok: false, reason: can.reason };
     var slotName = slotNow(s) ? slotNow(s).name + '・' : '';
     var deltas = applyFx(s, actionFx(s, act), {});
@@ -550,11 +669,13 @@
     if (act.id === 'letter') { s.counts.letters++; s.m.letters++; }
     if (act.id === 'stream') s.counts.streams++;
     if (act.id === 'job') s.counts.jobs++;
+    if (act.id === 'deal') afterDeal(s, findOffer(act.deal));
     s.actions.push(act);
     var name = actionsOf(s)[act.id].name;
     if (act.id === 'talk' && act.target && D.characters[act.target]) {
       name += '（' + D.characters[act.target].name + '）';
     }
+    if (act.id === 'deal' && findOffer(act.deal)) name += '：' + findOffer(act.deal).name;
     if (act.perf && D.minigames && D.minigames.label[act.perf]) name += '・表現' + D.minigames.label[act.perf];
     addLog(s, '行動：' + slotName + name);
     var monthDone = s.actions.length >= s.slots;
@@ -699,7 +820,9 @@
     var p = prisonOf(s);
     return String(str || '').replace(/\{paroleLast\}/g, s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)).replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s))
       .replace(/\{farmRate\}/g, s.tr ? farmRate(s) : '').replace(/\{farmLast\}/g, s.tr ? s.tr.lastRate : '')
-      .replace(/\{prison\}/g, p ? p.name : '');
+      .replace(/\{prison\}/g, p ? p.name : '')
+      .replace(/\{broker\}/g, (s.debt && D.characters[s.debt.from] ? D.characters[s.debt.from].name : (brokerOf(s) ? D.characters[brokerOf(s)].name : '中間人')))
+      .replace(/\{debt\}/g, s.debt ? s.debt.amt : 0);
   }
 
   /* 回傳選項清單（含是否可選、原因），hide 的不符合選項不回傳 */
@@ -719,6 +842,7 @@
     var c = ev.choices[idx];
     if (!c || !checkReq(s, c.req).ok) throw new Error('這個選項不能選');
     s.seen[ev.id] = s.month;
+    var resText = fill(s, c.result); // 先換好文字（還債後債主就清掉了）
     if (c.duel) { // 嘴砲對決：先打完，結果出來再繼續
       addLog(s, '【' + ev.title + '】' + c.text);
       s.duel = startDuel(s, c.duel.opp, { ev: ev.id, idx: idx });
@@ -752,10 +876,22 @@
     } else if (c.transfer === 'farm_roll') {
       farmDecide(s, rand(s) * 100 < (s.tr.lastRate != null ? s.tr.lastRate : farmRate(s)));
     }
+    if (c.raid) deltas = mergeDeltas(deltas, raidResolve(s, c.raid));
+    if (c.debt) deltas = mergeDeltas(deltas, debtResolve(s, c.debt));
     if (c.parole === 'roll') paroleDecide(s, rand(s) * 100 < (s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)));
     addLog(s, '【' + ev.title + '】' + c.text);
     var ended = advance(s);
-    return { result: c.result || '', deltas: deltas, monthEnded: ended };
+    return { result: resText, deltas: deltas, monthEnded: ended };
+  }
+
+  function mergeDeltas(a, b) {
+    Object.keys(b || {}).forEach(function (k) {
+      if (b[k] && typeof b[k] === 'object') {
+        a[k] = a[k] || {};
+        Object.keys(b[k]).forEach(function (x) { add(a[k], x, b[k][x]); });
+      } else add(a, k, b[k]);
+    });
+    return a;
   }
 
   /* 這個事件結束，換下一個；全部結束就進入行動（月初）或月底結算 */
@@ -855,6 +991,7 @@
     var o = D.duelOpponents[oppId];
     if (!o) throw new Error('沒有這個對手：' + oppId);
     var hp = duelHp(s, o), cool = Math.round(CFG.DUEL_COOL + s.stats.mood * CFG.DUEL_COOL_PER_MOOD);
+    if (s.buffs && s.buffs.intel) { cool += 15; s.buffs.intel = false; } // 黑市買的內線消息
     var d = { opp: oppId, hp: hp, hpMax: hp, cool: cool, coolMax: cool, round: 1, rounds: o.rounds || 6,
       deck: shuffle(s, buildDeck(s)), discard: [], hand: [], stance: null, block: false, rage: false, ctx: ctx, last: null };
     for (var i = 0; i < CFG.DUEL_HAND; i++) drawCard(s, d);
@@ -911,22 +1048,25 @@
   function endDuel(s, win, r, why) {
     var d = s.duel, o = D.duelOpponents[d.opp];
     var ev = findEvent(d.ctx.ev), c = ev.choices[d.ctx.idx], out = (win ? c.duel.win : c.duel.lose) || {};
+    var resText = fill(s, out.result);
     var deltas = applyFx(s, out.fx, {});
     if (out.setFlag) [].concat(out.setFlag).forEach(function (f) { s.flags[f] = true; });
     if (out.chain) s.queue.push({ id: out.chain.id, at: s.month + (out.chain.after || 1) });
     if (win) s.counts.duelWins = (s.counts.duelWins || 0) + 1;
     if (c.duel.special === 'parole') { if (win) s.flags.boss_win = true; paroleDecide(s, win); }
     if (c.duel.special === 'farm') farmDecide(s, win);
+    if (c.duel.special === 'raid') deltas = mergeDeltas(deltas, raidResolve(s, win ? 'duelWin' : 'duelLose'));
+    if (c.duel.special === 'debt') deltas = mergeDeltas(deltas, debtResolve(s, win ? 'duelWin' : 'duelLose'));
     addLog(s, '嘴砲對決' + (win ? '勝利' : '落敗') + '：' + o.name);
     s.duel = null;
     s.phase = 'events';
     r.done = true;
     r.win = win;
     r.why = why;
-    r.result = out.result || '';
+    r.result = resText;
     r.deltas = deltas;
     r.title = ev.title;
-    r.who = ev.who;
+    r.who = eventWho(s, ev);
     r.monthEnded = advance(s);
     return r;
   }
@@ -942,7 +1082,7 @@
   function violationChance(s) {
     var p = prisonOf(s);
     var mul = (p && !s.out && p.riskMul) || 1; // 外役監靠信任，沒什麼機會犯規
-    return clamp((CFG.RISK_BASE + traitMod(s, 'risk') + s.stats.mouth * CFG.RISK_PER_MOUTH + s.m.talks * CFG.RISK_PER_TALK + s.m.risk) * mul, 0, CFG.RISK_MAX);
+    return clamp((CFG.RISK_BASE + traitMod(s, 'risk') + (s.out ? 0 : (s.heat || 0) * CFG.HEAT_RISK) + s.stats.mouth * CFG.RISK_PER_MOUTH + s.m.talks * CFG.RISK_PER_TALK + s.m.risk) * mul, 0, CFG.RISK_MAX);
   }
 
   function endMonth(s) {
@@ -958,6 +1098,9 @@
       rep.violation = registerViolation(s, type);
       if (type === 'iso') s.stats.mood = clamp(s.stats.mood - 10, 0, 100);
     }
+
+    // 風聲慢慢消退
+    if (s.heat) { rep.heatBefore = s.heat; s.heat = Math.max(0, s.heat - CFG.HEAT_DECAY); }
 
     // 2. 累進處遇成績
     var sc = monthScores(s);
@@ -1094,6 +1237,16 @@
       out.push('parole_offer');
     }
     if (!s.parole.passed) out = out.concat(transferPre(s));
+    out = out.concat(marketPre(s));
+    return out;
+  }
+
+  /* 月初的黑市事件：欠債到期來討、風聲太大被搜房 */
+  function marketPre(s) {
+    var out = [];
+    if (s.out || s.parole.passed) return out;
+    if (s.debt && s.month > s.debt.due && findEvent('bm_debt')) out.push('bm_debt');
+    if ((s.heat || 0) >= CFG.RAID_MIN && findEvent('bm_raid') && rand(s) * 100 < s.heat - CFG.RAID_MIN + 10) out.push('bm_raid');
     return out;
   }
 
@@ -1225,6 +1378,8 @@
     if (s.counts && s.counts.duelWins > 0) unlock('duel_win');
     if (s.counts && s.counts.duelWins >= 10) unlock('duel10');
     if (s.flags.boss_win) unlock('boss');
+    if ((s.items.noodle || 0) >= 20) unlock('tycoon');
+    if (s.flags.raided) unlock('raided');
     if (s.tr && s.tr.history.length >= 3) unlock('tour');
     if (s.stats.mouth >= 100) unlock('mouth100');
     if (s.grade <= 3) unlock('grade3');
@@ -1281,7 +1436,7 @@
     talkTargets: talkTargets, farmRate: farmRate, farmEligible: farmEligible, transfer: transfer, prisonOk: prisonOk,
     planTransfer: planTransfer,
     decideEnding: decideEnding, release: release,
-    textOf: textOf, finish: finish,
+    textOf: textOf, fill: fill, finish: finish,
     checkReq: checkReq, canDoAction: canDoAction, actionFx: actionFx, minigameFor: minigameFor,
     submitActions: submitActions, doAction: doAction, skipRest: skipRest, resolveSick: resolveSick,
     currentEvent: currentEvent, choicesOf: choicesOf, choose: choose,
@@ -1289,6 +1444,7 @@
     monthScores: monthScores, violationChance: violationChance, workAvg: workAvg,
     findEvent: findEvent,
     traitOf: traitOf, traitUnlocked: traitUnlocked, offerTraits: offerTraits,
+    brokerOf: brokerOf, brokerHere: brokerHere, eventWho: eventWho, duelWho: duelWho, findOffer: findOffer, marketOffers: marketOffers,
     startDuel: startDuel, duelPlay: duelPlay, cardPower: cardPower, buildDeck: buildDeck, duelAtk: duelAtk,
     decideKey: decideKey, setPolicy: setPolicy, policyAction: policyAction, fastForward: fastForward
   };

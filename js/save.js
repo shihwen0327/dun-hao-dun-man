@@ -7,7 +7,7 @@
  */
 (function (G) {
   'use strict';
-  var VERSION = 5;
+  var VERSION = 6;
   var PREFIX = 'dhdm_';
   var CODE_HEAD = 'DHDM';
 
@@ -83,6 +83,15 @@
       st.counts.duels = st.counts.duels || 0;
       st.counts.duelWins = st.counts.duelWins || 0;
       if (st.phase === 'duel' && !st.duel) st.phase = 'events';
+      return st;
+    },
+    // v5 → v6：加上黑市（風聲、欠債、內線消息）
+    5: function (st) {
+      st.heat = st.heat || 0;
+      st.debt = st.debt || null;
+      st.buffs = st.buffs || {};
+      st.counts = st.counts || {};
+      st.counts.deals = st.counts.deals || 0;
       return st;
     }
   };

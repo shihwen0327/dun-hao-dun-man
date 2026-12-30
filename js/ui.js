@@ -25,9 +25,9 @@
   function each(root, sel, fn) { Array.prototype.forEach.call(root.querySelectorAll(sel), fn); }
 
   /* ───── 數值變化提示 ───── */
-  var BAD_WHEN_UP = { risk: 1, viol: 1 };
+  var BAD_WHEN_UP = { risk: 1, viol: 1, heat: 1 };
   var NEUTRAL = { mouth: 1 };
-  var ORDER = ['stamina', 'mood', 'social', 'edu', 'mouth', 'fans', 'money', 'plan', 'work', 'risk', 'viol'];
+  var ORDER = ['stamina', 'mood', 'social', 'edu', 'mouth', 'fans', 'money', 'plan', 'work', 'risk', 'heat', 'viol'];
 
   function sign(v) { return (v > 0 ? '+' : '−') + Math.abs(v); }
   function clsOf(k, v) {
@@ -251,6 +251,11 @@
     var pr = E.prisonOf(s);
     var tag4 = s.out ? '' : '<span class="tag">🏢 ' + esc(pr ? pr.short : '') + '</span><span class="tag ' + (s.violations ? 'warn' : '') + '">⚠ 違規 ' + s.violations + '</span>';
     if (!s.out && s.parole && s.parole.at != null) tag4 += '<span class="tag">⚖ 假釋審查中</span>';
+    if (!s.out) {
+      tag4 += '<span class="tag">🍜 ' + (s.items.noodle || 0) + '</span>';
+      if (s.heat) tag4 += '<span class="tag ' + (s.heat >= E.CFG.RAID_MIN ? 'warn' : '') + '">👂 風聲 ' + s.heat + '</span>';
+      if (s.debt) tag4 += '<span class="tag warn">💸 欠' + s.debt.amt + '包・' + s.debt.due + '月底前</span>';
+    }
     var stats = E.CFG.STAT_KEYS.map(function (k) {
       var v = s.stats[k];
       var low = (k === 'stamina' || k === 'mood') && v <= 20;
@@ -325,9 +330,10 @@
       head1 = '<p><b>' + SLOT_NAMES[s.actions.length] + '</b>・這個月還有 <b>' + left + '</b> 個行動。走到發亮的地方或人旁邊互動。</p>';
       note = '<p class="note">電腦＝直播、收銀台＝打工、筆記＝企劃、籃框＝運動、床＝睡覺；Ken 哥、媽媽、椅子腿可以聊天。翻車太多次會出事。</p>';
     } else {
-      var acts = slot.acts.map(function (id) {
+      var acts = slot.acts.filter(function (id) { return id !== 'deal' || E.brokerHere(s); }).map(function (id) {
         var a = D.actions[id];
         if (id === 'work') return a.icon + D.workshops[E.workshopOf(s)].name;
+        if (id === 'deal') return a.icon + a.name + '（找' + D.characters[E.brokerOf(s)].name + '）';
         return a ? a.icon + a.name : id;
       }).join('、');
       head1 = '<p>' + (s.ff && s.key ? '<span class="tag key">⭐ 關鍵月份</span> ' : '') +
@@ -349,6 +355,52 @@
         render();
       });
     };
+  }
+
+  /* ───── 黑市 ───── */
+  function renderBroker(id) {
+    var c = D.characters[id], s = state;
+    setDialog(head(id, c.name, '這間監所的中間人') +
+      '<div class="ev-text"><p>「' + esc(pick(c.barks || ['……'])) + '」</p><p>他壓低聲音：「要聊天，還是要<b>做生意</b>？」</p></div>' +
+      '<p class="note">🍜 泡麵 ' + (s.items.noodle || 0) + ' 包・👂 風聲 ' + (s.heat || 0) + (s.debt ? '・💸 欠 ' + s.debt.amt + ' 包（第 ' + s.debt.due + ' 月底前）' : '') + '</p>' +
+      '<div class="row-btns"><button class="btn" id="btn-no">算了</button><button class="btn" id="btn-talk">打屁</button>' +
+      '<button class="btn primary" id="btn-deal">🤫 私下交易</button></div>');
+    $('btn-no').onclick = function () { ui.dialog = null; render(); };
+    $('btn-talk').onclick = function () {
+      ui.dialog = { type: 'confirm', act: { id: 'talk', target: id }, who: id, title: '跟' + c.name + '打屁', text: '「' + pick(c.barks || ['……']) + '」' + relNote(id) };
+      render();
+    };
+    $('btn-deal').onclick = function () { openMarket(id); };
+  }
+
+  function openMarket(id) {
+    var s = state, M = D.market, c = D.characters[id];
+    var ok = {};
+    E.marketOffers(s).forEach(function (x) { ok[x.id] = x; });
+    var slot = E.slotNow(s);
+    var extra = slot && (slot.talkRisk || slot.dealRisk) ? (slot.talkRisk || slot.dealRisk) : 0;
+    var html = Object.keys(M.groups).map(function (g) {
+      var rows = M.offers.filter(function (of) { return of.group === g; }).map(function (of) {
+        var st = ok[of.id];
+        var n = of.loan === 'repay' ? (s.debt ? -s.debt.amt : 0) : of.noodle;
+        var cost = n ? (n > 0 ? '<span class="good">🍜 +' + n + '</span>' : '<span class="bad">🍜 ' + n + '</span>') : '';
+        return '<button class="choice pick" data-offer="' + of.id + '"' + (st.ok ? '' : ' disabled') + '><b>' + of.icon + ' ' + esc(of.name) + '</b> ' + cost +
+          ' <span class="note">👂 +' + (of.heat + extra) + '</span>' + fmtDeltas(of.fx) +
+          '<small class="lock">' + esc(st.ok ? of.desc : '🔒 ' + st.reason) + '</small></button>';
+      }).join('');
+      return '<h3>' + esc(M.groups[g]) + '</h3><div class="choices">' + rows + '</div>';
+    }).join('');
+    openModal('<h2>🤫 跟' + esc(c.name) + '私下交易</h2>' +
+      '<p>🍜 泡麵 <b>' + (s.items.noodle || 0) + '</b> 包・👂 風聲 <b>' + (s.heat || 0) + '</b>' + (s.debt ? '・💸 欠 ' + s.debt.amt + ' 包（第 ' + s.debt.due + ' 月底前還）' : '') + '</p>' +
+      '<p class="note">每筆交易用掉這個時段，也會讓風聲變大：風聲越大越容易被記違規，到 ' + E.CFG.RAID_MIN + ' 以上可能被搜房。風聲每月自然少 ' + E.CFG.HEAT_DECAY + '。' +
+      (extra ? '作業時間交易比較容易被看到，風聲多 +' + extra + '。' : '') + '泡麵可以在合作社用勞作金買。</p>' + html, function (box) {
+      each(box, '[data-offer]', function (b) {
+        b.onclick = function () {
+          closeModal();
+          commitAction({ id: 'deal', target: id, deal: b.dataset.offer });
+        };
+      });
+    });
   }
 
   /* ───── 嘴砲對決 ───── */
@@ -377,7 +429,8 @@
       return '<button class="dcard" data-card="' + i + '"><span class="key">' + (i + 1) + '</span><b>' + c.icon + ' ' + esc(c.name) + '</b>' +
         '<small>' + (c.block ? '擋一句・換態度' : '力量 ' + pw + (c.heal ? '・回冷靜' : '')) + '</small></button>';
     }).join('');
-    setDialog(head(o.who, o.name, '🗯 嘴砲對決・第 ' + d.round + '/' + d.rounds + ' 回合' + (o.boss ? '・最終魔王' : '')) +
+    var ow = E.duelWho(state, o), oname = o.who === '@broker' ? D.characters[ow].name : o.name;
+    setDialog(head(ow, oname, '🗯 嘴砲對決・第 ' + d.round + '/' + d.rounds + ' 回合' + (o.boss ? '・最終魔王' : '')) +
       '<div class="duel-bars">' + dbar('對方氣勢', d.hp, d.hpMax, 'hp') + dbar('你的冷靜', d.cool, d.coolMax, 'cool') + '</div>' +
       (last ? '<div class="duel-log">' + duelMoveText(last) + '</div>' : '<div class="ev-text">' + paras(o.intro) + '</div>') +
       '<div class="stance"><b>' + st.icon + ' 他現在：' + esc(st.name) + '</b>' + (last && last.line ? ' <i>' + esc(last.line) + '</i>' : '') +
@@ -540,6 +593,8 @@
       if (state.out && D.outTalk[t.id]) {
         ui.dialog = { type: 'confirm', act: { id: 'talk', target: t.id }, who: t.id, title: '找' + c.name + '聊聊',
           text: '「' + pick(OUT_BARKS[t.id] || ['……']) + '」' };
+      } else if (!state.out && state.mates[t.id] && t.id === E.brokerOf(state) && E.slotNow(state) && E.slotNow(state).acts.indexOf('deal') >= 0) {
+        ui.dialog = { type: 'broker', id: t.id };
       } else if (!state.out && state.mates[t.id]) {
         ui.dialog = { type: 'confirm', act: { id: 'talk', target: t.id }, who: t.id, title: '跟' + c.name + '打屁',
           text: '「' + pick(c.barks || ['……']) + '」' + relNote(t.id) };
@@ -608,6 +663,7 @@
       return;
     }
     if (dg.type === 'ff') return renderFF(dg.res);
+    if (dg.type === 'broker') return renderBroker(dg.id);
     if (dg.type === 'duelEnd') return renderDuelEnd(dg.r);
     if (dg.type === 'minigame') {
       setDialog('<p>🎮 小遊戲進行中……</p>');
@@ -655,21 +711,22 @@
   function renderEvent() {
     var ev = E.currentEvent(state);
     if (!ev) { setDialog('<p>（事件資料遺失）</p>'); return; }
-    var c = D.characters[ev.who] || D.characters.sys;
+    var evWho = E.eventWho(state, ev);
+    var c = D.characters[evWho] || D.characters.sys;
     var counter = state.evStage === 'pre' ? '月初' : '事件 ' + (state.evIndex + 1) + '/' + state.pending.length;
     var choices = E.choicesOf(state, ev).map(function (ch, n) {
       return '<button class="choice" data-c="' + ch.index + '"' + (ch.ok ? '' : ' disabled') + '>' +
         '<span class="key">' + (n + 1) + '</span>' + esc(ch.text) + (ch.duel ? ' <span class="tag duel-tag">🗯 對決</span>' : '') +
         (ch.ok ? '' : '<small class="lock">🔒 ' + esc(ch.reason) + '</small>') + '</button>';
     }).join('');
-    setDialog(head(ev.who, ev.title, c.name + '・' + counter) +
+    setDialog(head(evWho, ev.title, c.name + '・' + counter) +
       '<div class="ev-text">' + paras(E.textOf(state, ev)) + '</div><div class="choices">' + choices + '</div>', true);
     each($('dialog'), '[data-c]', function (b) {
       b.onclick = function () {
         var r = E.choose(state, +b.dataset.c);
         autosave();
         if (r.duel) { ui.duelLast = null; ui.dialog = null; render(); return; }
-        ui.dialog = { type: 'result', title: ev.title, who: ev.who, result: r.result, deltas: r.deltas };
+        ui.dialog = { type: 'result', title: ev.title, who: evWho, result: r.result, deltas: r.deltas };
         render();
         showDeltas(r.deltas);
       };
@@ -945,6 +1002,7 @@
       '作業時間可以認真做、摸魚或偷聊天（比較容易被記違規）。晚上在舍房可以寫信、看借來的書、寫企劃、跟室友聊或睡覺。\n' +
       '快轉：前 2 個月、有事要發生的月份（假釋、移監、病舍……）和隨機的幾個月是「關鍵月份」，要親手玩、會有事件。其他平淡的月份可以照「作息方針」一路快轉，也可以自己過。方針隨時可以在選單裡換。\n' +
       '嘴砲對決：有些事件可以選「對決」，用出牌的方式吵贏對方。每回合對手會擺出一種態度（火大、照規矩、冷淡、好奇、懷疑、嗆聲），看提示挑一張最有效的牌。牌的力量看你的數值：耍賤看嘴砲、講道理看教化、裝可憐看人際、冠軍光環看粉絲、搬靠山看最好的室友。假釋審查會是最終魔王，紀錄越好越好說服；也可以只交書面資料照通過率決定。\n' +
+      '黑市：泡麵是牢裡的硬通貨（合作社買得到）。找這間監所的中間人（第九監所是蟑螂）可以私下交易：用泡麵買雜誌、滷蛋、讀書筆記、內線消息，接單賺泡麵，或借泡麵（到期要還，不還會被討債）。每筆交易用掉一個時段，也會讓「風聲」變大：風聲大違規機率變高，太大會被搜房。\n' +
       '開局特質：每局開始從 3 張特質挑 1 張。拿到特定結局或成就會解鎖更多特質。\n' +
       '移監：違規一年內 4 次會被移到嚴管監所；監所太擠可能被機動移到東部（會客變少）；二級以上又沒違規可以申請外役監（縮刑更快，但違規就退回）。\n' +
       '累進處遇從第四級往第一級升，三級以上每月會縮短幾天刑期（越乖越短）。刑期過半、二級以上就能提報假釋，駁回要等 4 個月再送。\n' +

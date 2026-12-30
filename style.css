@@ -255,3 +255,8 @@ textarea { width: 100%; margin-top: 8px; background: #11131a; color: var(--text)
 .dcard small { display: block; color: var(--muted); font-size: .74rem; }
 .dcard:hover { border-color: var(--accent); }
 .dcard:active { transform: translateY(2px); box-shadow: 0 1px 0 #000; }
+
+/* 黑市 */
+.modal h3 { font-size: .9rem; margin: 10px 0 4px; color: var(--accent); }
+.choice.pick .chips { margin: 3px 0 0; }
+.choice:disabled { opacity: .55; }

@@ -31,6 +31,8 @@
     { id: 'tour', name: '監所巡迴演出', desc: '被移監 3 次以上。' },
     { id: 'duel_win', name: '嘴還在', desc: '第一次贏得嘴砲對決。' },
     { id: 'duel10', name: '口舌之王', desc: '一局裡贏 10 場嘴砲對決。' },
-    { id: 'boss', name: '親口說服委員會', desc: '在假釋審查會上用對決贏得假釋。' }
+    { id: 'boss', name: '親口說服委員會', desc: '在假釋審查會上用對決贏得假釋。' },
+    { id: 'tycoon', name: '泡麵大亨', desc: '手上同時有 20 包泡麵。' },
+    { id: 'raided', name: '被抄了', desc: '風聲太大，被搜房。' }
   ];
 })(typeof window !== 'undefined' ? window : globalThis);

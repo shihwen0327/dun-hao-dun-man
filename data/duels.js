@@ -19,6 +19,7 @@
  *   hp      氣勢；hpFrom: 'parole' / 'farm' 會依通過率調整：氣勢＝hp − 通過率 × hpPer（通過率越高越好打）
  *   atk     每回合打掉你多少冷靜
  *   rounds  最多幾回合
+ *   who     頭像角色；'@broker'＝目前的中間人（討債時是債主）
  *   stances 態度出現的權重
  *   rage    氣勢剩一半以下時：atk 加多少、說什麼（魔王第二階段）
  */
@@ -78,6 +79,8 @@
       intro: 'Ken 哥把合約推過來，墨鏡沒拔：「條件就這樣，你要談什麼？」' },
     troll: { who: 'troll', name: '鍵盤俠', hp: 58, atk: 9, rounds: 6, stances: { mock: 4, cold: 1, angry: 1 },
       intro: '直播連線另一頭，一個頭貼是黑底白字「呵」的帳號開麥了：「坐過牢的也能開台喔？」' },
+    collector: { who: '@broker', name: '中間人', hp: 56, atk: 8, rounds: 6, stances: { gossip: 2, mock: 2, cold: 1, rule: 1 },
+      intro: '他把帳本攤開，一頁一頁寫的都是泡麵：「來，我聽你講。」' },
     farmboard: { who: 'board', name: '遴選委員', hpFrom: 'farm', hp: 135, atk: 9, rounds: 6, stances: { rule: 3, doubt: 2, gossip: 1 },
       intro: '外役監遴選面談。委員翻著你的資料：「說說看，為什麼我們該讓你去外役監？」' },
     board: { who: 'board', name: '假釋審查委員會', hpFrom: 'parole', hp: 175, hpPer: 0.8, atk: 10, rounds: 8, boss: true,

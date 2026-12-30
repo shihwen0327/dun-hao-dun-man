@@ -27,6 +27,8 @@ function pickAction(s, strat) {
   let ids = slot ? slot.acts.slice() : Object.keys(E.actionsOf(s));
   const mates = E.talkTargets(s);
   if (!mates.length) ids = ids.filter((x) => x !== 'talk');
+  const offers = !s.out && E.brokerHere(s) ? E.marketOffers(s).filter((o) => o.ok) : [];
+  if (!offers.length || strat === 'good') ids = ids.filter((x) => x !== 'deal');
   const r = () => E.rand(s);
   if (strat === 'good' && !s.out) {
     if (s.stats.stamina < 30 || s.stats.mood < 30) ids = ids.filter((x) => ['sleep', 'gym', 'rest'].includes(x)).concat(ids).slice(0, 1);
@@ -34,10 +36,15 @@ function pickAction(s, strat) {
   } else if (strat === 'good' && s.out) {
     ids = ['job', 'study', 'plan', 'talk', 'rest', 'sleep'].filter((x) => ids.includes(x)).slice(0, 2);
   } else if (strat === 'mouth') {
-    const pref = ids.filter((x) => ['talk', 'stream', 'slack', 'letter'].includes(x));
+    const pref = ids.filter((x) => ['talk', 'stream', 'slack', 'letter', 'deal'].includes(x));
     if (pref.length && r() < 0.75) ids = pref;
   }
   const id = ids[Math.floor(r() * ids.length)];
+  if (id === 'deal') {
+    // 嘴砲派愛接「代言」、有債先還；其他隨便挑
+    const pick = offers.find((o) => o.id === 'repay') || (strat === 'mouth' && offers.find((o) => o.id === 'hype')) || offers[Math.floor(r() * offers.length)];
+    return { id, target: E.brokerOf(s), deal: pick.id };
+  }
   return id === 'talk' ? { id, target: mates[Math.floor(r() * mates.length)] } : { id };
 }
 
@@ -96,16 +103,17 @@ function play(seed, strat) {
 }
 
 function run(strat, n) {
-  const ends = {}, sum = { out: 0, played: 0, sick: 0, tr: 0, parole: 0, events: 0, duels: 0, wins: 0, boss: 0 };
+  const ends = {}, sum = { out: 0, played: 0, sick: 0, tr: 0, parole: 0, events: 0, duels: 0, wins: 0, boss: 0, deals: 0, raids: 0, viol: 0 };
   for (let i = 0; i < n; i++) {
     const { s, played } = play(1000 + i * 7919, strat);
     ends[s.ending] = (ends[s.ending] || 0) + 1;
     sum.out += s.out.from; sum.played += played; sum.sick += s.sickCount; sum.tr += s.tr.history.length;
     sum.events += Object.keys(s.seen).length;
     if (s.out.type === 'parole') sum.parole++;
+    sum.deals += s.counts.deals || 0; sum.raids += s.flags.raided ? 1 : 0; sum.viol += s.violations;
     sum.duels += s.counts.duels || 0; sum.wins += s.counts.duelWins || 0; if (s.flags.boss_win) sum.boss++;
   }
-  return { strat, n, ends, avgOut: sum.out / n, avgPlayed: sum.played / n, avgSick: sum.sick / n, avgTr: sum.tr / n, parole: sum.parole / n, avgEvents: sum.events / n, duels: sum.duels / n, winPct: sum.duels ? sum.wins / sum.duels : 0, boss: sum.boss / n };
+  return { strat, n, ends, avgOut: sum.out / n, avgPlayed: sum.played / n, avgSick: sum.sick / n, avgTr: sum.tr / n, parole: sum.parole / n, avgEvents: sum.events / n, duels: sum.duels / n, winPct: sum.duels ? sum.wins / sum.duels : 0, boss: sum.boss / n, deals: sum.deals / n, raids: sum.raids / n, viol: sum.viol / n };
 }
 
 const args = process.argv.slice(2);
@@ -118,7 +126,7 @@ strats.forEach((st) => {
   total += n;
   Object.keys(r.ends).forEach((k) => { all[k] = (all[k] || 0) + r.ends[k]; });
   const dist = Object.entries(r.ends).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + (v * 100 / n).toFixed(1) + '%').join('、');
-  console.log(`【${st}】${n} 輪｜出獄平均第 ${r.avgOut.toFixed(1)} 月｜假釋 ${(r.parole * 100).toFixed(0)}%｜親手玩 ${r.avgPlayed.toFixed(1)} 個月｜看過事件 ${r.avgEvents.toFixed(0)} 個｜病舍 ${r.avgSick.toFixed(2)} 次｜移監 ${r.avgTr.toFixed(2)} 次｜對決 ${r.duels.toFixed(1)} 場、勝率 ${(r.winPct * 100).toFixed(0)}%、對決贏得假釋 ${(r.boss * 100).toFixed(0)}%`);
+  console.log(`【${st}】${n} 輪｜出獄平均第 ${r.avgOut.toFixed(1)} 月｜假釋 ${(r.parole * 100).toFixed(0)}%｜親手玩 ${r.avgPlayed.toFixed(1)} 個月｜看過事件 ${r.avgEvents.toFixed(0)} 個｜病舍 ${r.avgSick.toFixed(2)} 次｜移監 ${r.avgTr.toFixed(2)} 次｜對決 ${r.duels.toFixed(1)} 場、勝率 ${(r.winPct * 100).toFixed(0)}%、對決贏得假釋 ${(r.boss * 100).toFixed(0)}%｜黑市交易 ${r.deals.toFixed(1)} 次、被搜房 ${(r.raids * 100).toFixed(0)}%、違規 ${r.viol.toFixed(1)} 次`);
   console.log('  ' + dist);
 });
 if (strats.length > 1) {
