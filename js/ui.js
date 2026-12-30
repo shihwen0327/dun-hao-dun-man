@@ -605,9 +605,9 @@
   function renderDuel() {
     var d = state.duel, o = D.duelOpponents[d.opp], st = D.duelStances[d.stance], last = ui.duelLast;
     var cards = d.hand.map(function (id, i) {
-      var c = D.duelCards[id], pw = E.cardPower(state, id);
-      return '<button class="dcard" data-card="' + i + '"><span class="key">' + (i + 1) + '</span><b>' + c.icon + ' ' + esc(c.name) + '</b>' +
-        '<small>' + (c.block ? '擋一句・換態度' : '力量 ' + pw + (c.heal ? '・回冷靜' : '')) + '</small></button>';
+      var c = D.duelCards[id], pw = E.cardPower(state, id), tired = E.duelRepeat(state, id);
+      return '<button class="dcard' + (tired ? ' tired' : '') + '" data-card="' + i + '"><span class="key">' + (i + 1) + '</span><b>' + c.icon + ' ' + esc(c.name) + '</b>' +
+        '<small>' + (c.block ? '擋一句・換態度' : '力量 ' + pw + (c.heal ? '・回冷靜' : '') + (tired ? '・剛講過，減半' : '')) + '</small></button>';
     }).join('');
     var ow = E.duelWho(state, o), oname = o.who === '@broker' ? D.characters[ow].name : o.name;
     setDialog(head(ow, oname, '🗯 嘴砲對決・第 ' + d.round + '/' + d.rounds + ' 回合' + (o.boss ? '・最終魔王' : '')) +
@@ -616,7 +616,8 @@
       '<div class="stance"><b>' + st.icon + ' 他現在：' + esc(st.name) + '</b>' + (last && last.line ? ' <i>' + esc(last.line) + '</i>' : '') +
       '<small>' + esc(st.hint) + '</small></div>' +
       '<div class="dcards">' + cards + '</div>' +
-      '<p class="note">挑一張牌打出去。打中他現在的弱點會加倍；打錯會沒效，甚至反效果。氣勢歸零你贏；冷靜歸零或回合用完你輸。</p>', true);
+      '<p class="note">挑一張牌打出去。打中他現在的弱點會加倍；打錯會沒效，甚至反效果。氣勢歸零你贏；冷靜歸零或回合用完你輸。' +
+      (o.repeatMul != null ? '<br>⚠ 委員會聽過太多陳述：<b>連續兩次打同一種牌，效果減半</b>，要換著講。' : '') + '</p>', true);
     each($('dialog'), '[data-card]', function (b) {
       b.onclick = function () {
         var r = E.duelPlay(state, +b.dataset.card);

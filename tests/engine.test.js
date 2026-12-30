@@ -307,7 +307,7 @@ test('結局判定的優先順序', () => {
   const base = () => { const s = stateAt(50, 3); s.out = { type: 'parole', n: 6, scandals: 0 }; return s; };
   let s = base(); s.flags.revoked = true; assert.strictEqual(E.decideEnding(s), 'relapse');
   s = base(); s.stats.fans = 90; s.plan = 85; s.stats.edu = 45; s.stats.mouth = 50; assert.strictEqual(E.decideEnding(s), 'king');
-  s = base(); s.flags.kai_coach = true; s.stats.edu = 60; s.plan = 50; s.stats.fans = 50; assert.strictEqual(E.decideEnding(s), 'coach');
+  s = base(); s.flags.kai_coach = true; s.mates.kai.aff = 70; s.stats.edu = 60; s.plan = 50; s.stats.fans = 50; assert.strictEqual(E.decideEnding(s), 'coach');
   s = base(); s.flags.writer_deal = true; s.stats.edu = 70; s.stats.fans = 50; assert.strictEqual(E.decideEnding(s), 'writer');
   s = base(); s.flags.bo_promise = true; s.mates.bo.aff = 70; s.stats.edu = 30; s.stats.fans = 50; assert.strictEqual(E.decideEnding(s), 'bento');
   s = base(); s.stats.fans = 10; s.stats.social = 10; s.stats.edu = 30; assert.strictEqual(E.decideEnding(s), 'forgotten');
@@ -1165,4 +1165,49 @@ test('違規被抓會說原因；快轉中被記 2 次違規會停下來', () =>
   assert.ok(stopped, '應該會因為違規停下來');
   assert.match(stopped.r.stopReason, /違規|移監/);
   assert.strictEqual(stopped.t.key, true);
+});
+
+/* ───── 第三階段平衡 ───── */
+
+test('假釋魔王：連續打同一種牌效果減半，換牌就恢復', () => {
+  const s = stateAt(30, 1);
+  s.stats.edu = 80;
+  s.parole.lastRate = 60;
+  s.phase = 'duel';
+  s.duel = E.startDuel(s, 'board', { ev: 'parole_hearing', idx: 0 });
+  const d = s.duel;
+  d.stance = 'rule'; d.hand = ['logic', 'logic', 'pity', 'sorry'];
+  assert.strictEqual(E.duelRepeat(s, 'logic'), false, '第一次不算');
+  const r1 = E.duelPlay(s, 0);
+  assert.ok(!r1.repeat);
+  d.stance = 'rule'; d.hand[0] = 'logic';
+  assert.strictEqual(E.duelRepeat(s, 'logic'), true);
+  assert.strictEqual(E.duelMul(s, 'logic'), 1, '弱點 2 倍 × 聽膩 0.5');
+  const r2 = E.duelPlay(s, 0);
+  assert.ok(r2.repeat);
+  assert.match(r2.label, /聽膩/);
+  assert.strictEqual(r2.dmg, Math.round(r1.dmg / 2));
+  // 普通對手不會聽膩
+  const t = stateAt(10, 3);
+  t.phase = 'duel';
+  t.duel = E.startDuel(t, 'prof', { ev: 'parole_hearing', idx: 0 });
+  t.duel.prev = 'logic';
+  assert.strictEqual(E.duelRepeat(t, 'logic'), false);
+});
+
+test('教練結局：要小凱交情夠深或還有粉絲記得你', () => {
+  const s = stateAt(40, 1);
+  s.violations = 2;
+  s.stats.edu = 80; s.plan = 60; s.stats.fans = 10;
+  s.out = { type: 'parole', n: 3, scandals: 0, from: 40 };
+  s.flags.kai_coach = true;
+  s.mates.kai = s.mates.kai || { aff: 0 };
+  s.mates.kai.aff = 30;
+  assert.notStrictEqual(E.decideEnding(s), 'coach', '交情不夠');
+  s.mates.kai.aff = E.CFG.COACH_KAI;
+  assert.strictEqual(E.decideEnding(s), 'coach');
+  s.flags.kai_coach = false; s.flags.team_offer = true;
+  assert.notStrictEqual(E.decideEnding(s), 'coach', '戰隊邀請但沒人記得你');
+  s.stats.fans = E.CFG.COACH_FANS;
+  assert.strictEqual(E.decideEnding(s), 'coach');
 });

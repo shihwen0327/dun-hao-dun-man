@@ -300,3 +300,5 @@ textarea { width: 100%; margin-top: 8px; background: #11131a; color: var(--text)
 .sneak-box small { display: block; color: var(--muted); font-size: .78rem; margin: 3px 0 6px; }
 
 .near:empty { display: none; }
+.dcard.tired { opacity: .6; }
+.dcard.tired small { color: #f0a060; }

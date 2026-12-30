@@ -74,7 +74,9 @@
     // 合作社：真實監所有每週消費上限，遊戲簡化成每月
     SHOP_CAP: 300, // 每月最多花 300 元
     USE_CAP: 6, // 自費物品每月最多用 6 次
-    FF_STOP_VIOL: 2, // 快轉中被記到 2 次違規就停下來
+    FF_STOP_VIOL: 2,
+    COACH_KAI: 60, // 教練結局：小凱好感門檻
+    COACH_FANS: 30, // 教練結局：戰隊邀請路線的粉絲門檻 // 快轉中被記到 2 次違規就停下來
     KEY_EVENTS_EXTRA: 30, // 關鍵月份多一個事件的機率（%）：事件集中在親手玩的月份
     CHAPTERS: [
       { id: 1, name: '新收適應', from: 1, to: 6 },
@@ -1236,6 +1238,18 @@
     return o.atk + (d.rage && o.rage ? o.rage.atk : 0) + (o.boss ? Math.min(4, s.violations) : 0);
   }
   /* 打出手上第 i 張牌；回傳這回合發生什麼事，打完會帶 done / win */
+  /* 魔王聽膩：連續打出同一種牌（擋一句、認錯不算），效果打折 */
+  function duelRepeat(s, id) {
+    var d = s.duel, o = d && D.duelOpponents[d.opp], c = D.duelCards[id];
+    return !!(o && o.repeatMul != null && d.prev === id && !c.block && !c.heal);
+  }
+  /* 這張牌現在打出去的倍率（態度弱點 × 聽膩） */
+  function duelMul(s, id) {
+    var d = s.duel, st = D.duelStances[d.stance], c = D.duelCards[id];
+    var mul = c.block ? 1 : (st.mul[id] != null ? st.mul[id] : 1);
+    if (mul > 0 && duelRepeat(s, id)) mul *= D.duelOpponents[d.opp].repeatMul;
+    return mul;
+  }
   function duelPlay(s, i) {
     var d = s.duel;
     if (s.phase !== 'duel' || !d) throw new Error('沒有進行中的對決');
@@ -1244,8 +1258,9 @@
     var o = D.duelOpponents[d.opp], st = D.duelStances[d.stance], c = D.duelCards[id];
     d.hand.splice(i, 1);
     d.discard.push(id);
-    var mul = c.block ? 1 : (st.mul[id] != null ? st.mul[id] : 1);
-    var r = { card: id, stance: d.stance, mul: mul, dmg: 0, heal: 0, atk: 0, backfire: 0, risk: 0 };
+    var rep = duelRepeat(s, id), mul = duelMul(s, id);
+    d.prev = id;
+    var r = { card: id, stance: d.stance, mul: mul, dmg: 0, heal: 0, atk: 0, backfire: 0, risk: 0, repeat: rep && mul > 0 };
     if (c.block) d.block = true;
     else {
       r.dmg = Math.round(cardPower(s, id) * mul);
@@ -1258,6 +1273,7 @@
     if (mul === 0) { r.backfire = CFG.DUEL_BACKFIRE; d.cool = Math.max(0, d.cool - r.backfire); }
     if (id === 'trash' && st.riskTrash && !s.out) { s.m.risk += st.riskTrash; r.risk = st.riskTrash; }
     r.label = c.block ? '擋下一句' : mul === 0 ? '反效果！' : mul >= 1.5 ? '超有效！' : mul >= 1 ? '有效' : '沒什麼用';
+    if (r.repeat) r.label += '（同一套說法，委員聽膩了）';
     if (d.hp <= 0) return endDuel(s, true, r, 'win');
     if (o.rage && !d.rage && d.hp <= d.hpMax / 2) { d.rage = true; r.rage = o.rage.line; }
     if (d.cool > 0) {
@@ -1594,7 +1610,9 @@
     if (s.grade === 1 && s.violations === 0 && workAvg(s) >= 85 && st.edu >= 75) return 'model';
     if (f.meme_go && st.mouth >= 85 && st.fans >= 60) return 'meme';
     if (st.fans >= 85 && s.plan >= 80 && st.edu >= 40) return 'king';
-    if ((f.kai_coach || f.team_offer) && st.edu >= 50 && s.plan >= 40) return 'coach';
+    // 教練：要有人願意請你——答應陪小凱練且交情夠深，或戰隊邀請且你的名字還有人記得
+    var kaiAff = s.mates.kai ? s.mates.kai.aff : 0;
+    if (((f.kai_coach && kaiAff >= CFG.COACH_KAI) || (f.team_offer && st.fans >= CFG.COACH_FANS)) && st.edu >= 50 && s.plan >= 40) return 'coach';
     if (st.edu >= 60 && (f.writer_deal || s.counts.letters >= 25)) return 'writer';
     if (f.bo_promise && s.mates.bo && s.mates.bo.aff >= 60) return 'bento';
     if (st.fans <= 20 && st.social <= 30) return 'forgotten';
@@ -1703,7 +1721,7 @@
     patrolHere: patrolHere, sneakOffer: sneakOffer, sneakStart: sneakStart, sneakCancel: sneakCancel, sneakInfo: sneakInfo,
     factionsOf: factionsOf, facOf: facOf, facStatus: facStatus, facMemberOf: facMemberOf, facDef: facDef,
     brokerOf: brokerOf, brokerHere: brokerHere, eventWho: eventWho, duelWho: duelWho, findOffer: findOffer, marketOffers: marketOffers,
-    startDuel: startDuel, duelPlay: duelPlay, cardPower: cardPower, buildDeck: buildDeck, duelAtk: duelAtk,
+    startDuel: startDuel, duelPlay: duelPlay, cardPower: cardPower, duelMul: duelMul, duelRepeat: duelRepeat, buildDeck: buildDeck, duelAtk: duelAtk,
     decideKey: decideKey, setPolicy: setPolicy, policyAction: policyAction, fastForward: fastForward
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = G.Engine;

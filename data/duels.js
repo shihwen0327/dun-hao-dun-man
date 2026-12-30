@@ -22,6 +22,7 @@
  *   who     頭像角色；'@broker'＝目前的中間人（討債時是債主）；'@feud'＝占上風那派帶頭的
  *   stances 態度出現的權重
  *   rage    氣勢剩一半以下時：atk 加多少、說什麼（魔王第二階段）
+ *   repeatMul 連續打同一種牌時效果乘上多少（魔王會聽膩；擋一句、認錯不算）
  */
 (function (G) {
   var D = (G.GAME_DATA = G.GAME_DATA || {});
@@ -85,7 +86,7 @@
       intro: '兩邊的人都瞪著你：「你最好講得有道理。」' },
     farmboard: { who: 'board', name: '遴選委員', hpFrom: 'farm', hp: 135, atk: 9, rounds: 6, stances: { rule: 3, doubt: 2, gossip: 1 },
       intro: '外役監遴選面談。委員翻著你的資料：「說說看，為什麼我們該讓你去外役監？」' },
-    board: { who: 'board', name: '假釋審查委員會', hpFrom: 'parole', hp: 175, hpPer: 0.8, atk: 10, rounds: 8, boss: true,
+    board: { who: 'board', name: '假釋審查委員會', hpFrom: 'parole', hp: 170, hpPer: 0.4, atk: 10, rounds: 8, boss: true, repeatMul: 0.5,
       stances: { doubt: 4, rule: 3, cold: 2, angry: 1 },
       rage: { atk: 4, line: '主任委員把你的違規紀錄攤在桌上：「那我們來談談這些。」' },
       intro: '長桌後面坐著五位委員。主任委員抬起頭：「阿椅，你有十分鐘。告訴我們，你為什麼值得提早出去。」' }
