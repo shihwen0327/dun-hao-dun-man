@@ -7,7 +7,7 @@
  */
 (function (G) {
   'use strict';
-  var VERSION = 3;
+  var VERSION = 4;
   var PREFIX = 'dhdm_';
   var CODE_HEAD = 'DHDM';
 
@@ -67,6 +67,13 @@
       st.prison = st.prison || 'main';
       st.tr = st.tr || { since: 1, history: [], next: null, apply: null, farmNext: 10, violMonths: [], farDone: false };
       st.iso = st.slots === 2;
+      return st;
+    },
+    // v3 → v4：加上快轉（作息方針）與開局特質；舊存檔沒有特質，目前這個月當作關鍵月份
+    3: function (st) {
+      st.ff = st.ff || { policy: 'steady', quiet: 0 };
+      st.key = true;
+      if (st.trait === undefined) st.trait = null;
       return st;
     }
   };

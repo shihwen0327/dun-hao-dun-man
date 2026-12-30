@@ -227,3 +227,10 @@ textarea { width: 100%; margin-top: 8px; background: #11131a; color: var(--text)
 .ending small { color: var(--muted); letter-spacing: .3em; }
 .ending-name { font-size: 1.7rem; color: var(--accent); margin: 2px 0 6px; }
 .ending-desc { font-size: 1.02rem; }
+
+/* 快轉、方針、特質 */
+.tag.key { background: var(--accent); color: #000; font-weight: 700; }
+.ff-list { list-style: none; margin: 6px 0; padding: 0; font-size: .85rem; max-height: 40vh; overflow-y: auto; }
+.ff-list li { padding: 3px 0; border-bottom: 1px dashed var(--line); }
+.choice.pick { padding-left: 10px; }
+.choice.pick.on { border-color: var(--accent); }

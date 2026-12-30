@@ -1,0 +1,110 @@
+/*
+ * 自動模擬：node tools/sim.js [策略] [輪數]
+ *   策略：random（亂玩）、good（乖寶寶）、mouth（嘴砲），不寫就三種都跑
+ * 平淡月份一律照作息方針快轉（跟玩家按「快轉」一樣），關鍵月份依策略親手玩。
+ * 輸出：結局分布、平均出獄月份、親手玩的月份數、病舍次數、移監次數。
+ */
+'use strict';
+const path = require('path');
+const fs = require('fs');
+const root = path.join(__dirname, '..');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+// 照 index.html 的順序載入資料與引擎（不載入畫面相關的檔案）
+const files = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1])
+  .filter((f) => f.startsWith('data/') || f === 'js/engine.js');
+files.forEach((f) => require(path.join(root, f)));
+const D = globalThis.GAME_DATA;
+const E = globalThis.Engine;
+
+const STRATS = {
+  random: { policy: ['steady', 'social', 'health', 'comeback'] },
+  good: { policy: ['steady'] },
+  mouth: { policy: ['social'] }
+};
+
+function pickAction(s, strat) {
+  const slot = E.slotNow(s);
+  let ids = slot ? slot.acts.slice() : Object.keys(E.actionsOf(s));
+  const mates = E.talkTargets(s);
+  if (!mates.length) ids = ids.filter((x) => x !== 'talk');
+  const r = () => E.rand(s);
+  if (strat === 'good' && !s.out) {
+    if (s.stats.stamina < 30 || s.stats.mood < 30) ids = ids.filter((x) => ['sleep', 'gym', 'rest'].includes(x)).concat(ids).slice(0, 1);
+    else ids = ['work', 'study', 'gym', 'plan', 'rest', 'sleep'].filter((x) => ids.includes(x)).slice(0, 1);
+  } else if (strat === 'good' && s.out) {
+    ids = ['job', 'study', 'plan', 'talk', 'rest', 'sleep'].filter((x) => ids.includes(x)).slice(0, 2);
+  } else if (strat === 'mouth') {
+    const pref = ids.filter((x) => ['talk', 'stream', 'slack', 'letter'].includes(x));
+    if (pref.length && r() < 0.75) ids = pref;
+  }
+  const id = ids[Math.floor(r() * ids.length)];
+  return id === 'talk' ? { id, target: mates[Math.floor(r() * mates.length)] } : { id };
+}
+
+function pickChoice(s, ev, strat) {
+  const ok = E.choicesOf(s, ev).filter((c) => c.ok);
+  const raw = ev.choices;
+  const score = (c) => {
+    const ch = raw[c.index];
+    const fx = ch.fx || {};
+    if (strat === 'good') return (fx.edu || 0) + (fx.social || 0) * 0.5 - (fx.viol || 0) * 20 - (fx.risk || 0) * 2 + (ch.parole === 'submit' ? 50 : 0) + (ch.transfer === 'farm_apply' ? 50 : 0);
+    if (strat === 'mouth') return (fx.mouth || 0) + (fx.fans || 0) + (ch.req && ch.req.stat && ch.req.stat.mouth ? 10 : 0) + E.rand(s) * 4;
+    return E.rand(s);
+  };
+  ok.sort((a, b) => score(b) - score(a));
+  return ok[0].index;
+}
+
+function play(seed, strat) {
+  const traits = (D.traits || []).map((t) => t.id);
+  const s = E.newState(seed, { trait: traits[seed % traits.length] });
+  const pols = STRATS[strat].policy;
+  let played = 0, lastPlayed = 0, guard = 0;
+  while (s.phase !== 'ending' && guard++ < 3000) {
+    if (s.phase === 'plan') {
+      if (!s.key && !s.out) { E.setPolicy(s, pols[Math.floor(E.rand(s) * pols.length)]); E.fastForward(s); continue; }
+      if (lastPlayed !== s.month) { played++; lastPlayed = s.month; }
+      const r = E.doAction(s, pickAction(s, strat));
+      if (!r.ok) E.skipRest(s);
+    } else if (s.phase === 'sick') {
+      if (lastPlayed !== s.month) { played++; lastPlayed = s.month; }
+      E.resolveSick(s);
+    } else if (s.phase === 'events') {
+      if (lastPlayed !== s.month) { played++; lastPlayed = s.month; }
+      E.choose(s, pickChoice(s, E.currentEvent(s), strat));
+    } else if (s.phase === 'summary') E.nextMonth(s);
+  }
+  return { s, played };
+}
+
+function run(strat, n) {
+  const ends = {}, sum = { out: 0, played: 0, sick: 0, tr: 0, parole: 0, events: 0 };
+  for (let i = 0; i < n; i++) {
+    const { s, played } = play(1000 + i * 7919, strat);
+    ends[s.ending] = (ends[s.ending] || 0) + 1;
+    sum.out += s.out.from; sum.played += played; sum.sick += s.sickCount; sum.tr += s.tr.history.length;
+    sum.events += Object.keys(s.seen).length;
+    if (s.out.type === 'parole') sum.parole++;
+  }
+  return { strat, n, ends, avgOut: sum.out / n, avgPlayed: sum.played / n, avgSick: sum.sick / n, avgTr: sum.tr / n, parole: sum.parole / n, avgEvents: sum.events / n };
+}
+
+const args = process.argv.slice(2);
+const strats = args[0] && STRATS[args[0]] ? [args[0]] : Object.keys(STRATS);
+const n = +(args[1] || args[0]) || 1000;
+const all = {};
+let total = 0;
+strats.forEach((st) => {
+  const r = run(st, n);
+  total += n;
+  Object.keys(r.ends).forEach((k) => { all[k] = (all[k] || 0) + r.ends[k]; });
+  const dist = Object.entries(r.ends).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + (v * 100 / n).toFixed(1) + '%').join('、');
+  console.log(`【${st}】${n} 輪｜出獄平均第 ${r.avgOut.toFixed(1)} 月｜假釋 ${(r.parole * 100).toFixed(0)}%｜親手玩 ${r.avgPlayed.toFixed(1)} 個月｜看過事件 ${r.avgEvents.toFixed(0)} 個｜病舍 ${r.avgSick.toFixed(2)} 次｜移監 ${r.avgTr.toFixed(2)} 次`);
+  console.log('  ' + dist);
+});
+if (strats.length > 1) {
+  const dist = Object.entries(all).sort((a, b) => b[1] - a[1]);
+  console.log('【合計】' + dist.map(([k, v]) => k + ' ' + (v * 100 / total).toFixed(1) + '%').join('、'));
+  const over = dist.filter(([, v]) => v / total > 0.4);
+  console.log(over.length ? '⚠ 超過 40%：' + over.map(([k]) => k).join('、') : '✔ 沒有結局超過 40%');
+}

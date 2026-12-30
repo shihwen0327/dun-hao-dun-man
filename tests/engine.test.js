@@ -7,7 +7,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const DATA = ['data/characters.js', 'data/items.js', 'data/events.js', 'data/events-mates.js', 'data/events-life.js',
   'data/events-daily.js', 'data/events-out.js', 'data/events-transfer.js', 'data/events-prisons.js', 'data/endings.js',
-  'data/map.js', 'data/outside.js', 'data/prisons.js'].filter((f) => require('fs').existsSync(path.join(root, f)));
+  'data/map.js', 'data/outside.js', 'data/prisons.js', 'data/runs.js'].filter((f) => require('fs').existsSync(path.join(root, f)));
 DATA.concat(['js/engine.js', 'js/save.js']).forEach((f) => require(path.join(root, f)));
 const D = globalThis.GAME_DATA;
 const E = globalThis.Engine;
@@ -519,4 +519,138 @@ test('v2 存檔可以升級到 v3（加上監所欄位）', () => {
   assert.strictEqual(up.prison, 'main');
   assert.ok(up.tr && Array.isArray(up.tr.history));
   assert.ok(up.mates.hai && up.mates.zhe);
+});
+
+/* ───── 快轉與開局特質 ───── */
+
+/* 平淡月份快轉、關鍵月份亂玩，一路玩到結局 */
+function playFast(seed) {
+  const s = E.newState(seed, { trait: D.traits[seed % D.traits.length].id });
+  let guard = 0, played = 0;
+  while (s.phase !== 'ending' && guard++ < 3000) {
+    if (s.phase === 'plan' && !s.key && !s.out) {
+      const res = E.fastForward(s);
+      assert.ok(res && res.reports.length >= 1, '快轉至少要過一個月');
+      res.reports.forEach((r) => assert.ok(r.month >= 1));
+      continue;
+    }
+    if (s.phase === 'plan') {
+      if (s.actions.length === 0) played++;
+      const r = E.doAction(s, E.policyAction(s));
+      if (!r.ok) E.skipRest(s);
+    } else if (s.phase === 'sick') E.resolveSick(s);
+    else if (s.phase === 'events') {
+      const ok = E.choicesOf(s, E.currentEvent(s)).filter((c) => c.ok);
+      E.choose(s, ok[Math.floor(E.rand(s) * ok.length)].index);
+    } else if (s.phase === 'summary') E.nextMonth(s);
+  }
+  assert.strictEqual(s.phase, 'ending');
+  return { s, played };
+}
+
+test('快轉：200 輪都能走到結局；親手玩的月份比總月份少很多', () => {
+  let played = 0, months = 0;
+  for (let i = 0; i < 200; i++) {
+    const { s, played: p } = playFast(500 + i);
+    played += p;
+    months += s.month;
+    E.CFG.STAT_KEYS.forEach((k) => assert.ok(s.stats[k] >= 0 && s.stats[k] <= 100));
+  }
+  assert.ok(played / months < 0.6, '親手玩比例 ' + (played / months).toFixed(2));
+});
+
+test('快轉：前 2 個月一定是關鍵月份；快轉的月份沒有事件，停在下一個關鍵月份', () => {
+  const s = E.newState(42);
+  assert.strictEqual(s.key, true);
+  let guard = 0;
+  while (guard++ < 400 && !(s.phase === 'plan' && !s.key)) {
+    if (s.phase === 'plan') E.skipRest(s);
+    else if (s.phase === 'sick') E.resolveSick(s);
+    else if (s.phase === 'events') E.choose(s, E.choicesOf(s, E.currentEvent(s)).filter((c) => c.ok)[0].index);
+    else if (s.phase === 'summary') E.nextMonth(s);
+    if (s.month <= 2 && s.phase === 'plan') assert.strictEqual(s.key, true);
+  }
+  assert.ok(s.month > E.CFG.TUTORIAL);
+  const seenBefore = Object.keys(s.seen).length;
+  const from = s.month;
+  const res = E.fastForward(s);
+  assert.strictEqual(res.from, from);
+  assert.ok(res.reports.length >= 1 && res.reports.length <= E.CFG.QUIET_MAX + 1);
+  assert.strictEqual(Object.keys(s.seen).length, seenBefore, '快轉的月份不會觸發事件');
+  assert.ok(s.key || s.out, '停在關鍵月份');
+  assert.strictEqual(E.fastForward(s), null, '關鍵月份不能快轉');
+});
+
+test('平淡月份也可以自己過：做滿時段直接月底結算，沒有事件', () => {
+  const s = E.newState(42);
+  let guard = 0;
+  while (guard++ < 400 && !(s.phase === 'plan' && !s.key)) {
+    if (s.phase === 'plan') E.skipRest(s);
+    else if (s.phase === 'sick') E.resolveSick(s);
+    else if (s.phase === 'events') E.choose(s, E.choicesOf(s, E.currentEvent(s)).filter((c) => c.ok)[0].index);
+    else if (s.phase === 'summary') E.nextMonth(s);
+  }
+  E.skipRest(s);
+  assert.strictEqual(s.phase, 'summary');
+  assert.strictEqual(s.report.month, s.month);
+});
+
+test('classic 模式每個月都是關鍵月份', () => {
+  const s = E.newState(9, { classic: true });
+  for (let i = 0; i < 12; i++) {
+    if (s.phase === 'plan') assert.strictEqual(s.key, true);
+    if (s.phase === 'plan') E.skipRest(s);
+    while (s.phase === 'events') E.choose(s, E.choicesOf(s, E.currentEvent(s)).filter((c) => c.ok)[0].index);
+    if (s.phase === 'sick') { E.resolveSick(s); continue; }
+    if (s.phase === 'summary') E.nextMonth(s);
+  }
+  assert.strictEqual(s.ff, null);
+});
+
+test('作息方針：每個時段照優先順序挑；體力太低先休息', () => {
+  const s = E.newState(3);
+  while (s.phase === 'events') E.choose(s, E.choicesOf(s, E.currentEvent(s)).filter((c) => c.ok)[0].index);
+  E.setPolicy(s, 'health');
+  assert.deepStrictEqual(E.policyAction(s), { id: 'work' });
+  E.doAction(s, { id: 'work' }); E.doAction(s, { id: 'work' });
+  assert.deepStrictEqual(E.policyAction(s), { id: 'gym' });
+  s.stats.stamina = 10;
+  E.setPolicy(s, 'steady');
+  E.doAction(s, { id: 'rest' });
+  assert.deepStrictEqual(E.policyAction(s), { id: 'sleep' }, '晚上體力低，先睡覺');
+  assert.strictEqual(E.setPolicy(s, 'nope'), false);
+});
+
+test('開局特質：數值加減、整局修正、解鎖條件', () => {
+  const a = E.newState(11), b = E.newState(11, { trait: 'reader' });
+  assert.strictEqual(b.stats.edu, a.stats.edu + 15);
+  assert.strictEqual(b.stats.mouth, a.stats.mouth - 10);
+  const c = E.newState(11, { trait: 'savings' });
+  assert.strictEqual(c.money, a.money + 300);
+  const h = E.newState(11, { trait: 'hands' });
+  assert.strictEqual(E.actionFx(h, { id: 'work' }).money, E.actionFx(a, { id: 'work' }).money + 20);
+  const hot = E.newState(11, { trait: 'hothead' }), low = E.newState(11, { trait: 'lowkey' });
+  hot.stats.mouth = low.stats.mouth = a.stats.mouth = 50;
+  assert.strictEqual(E.violationChance(hot), E.violationChance(a) + 3);
+  assert.strictEqual(E.violationChance(low), E.violationChance(a) - 2);
+  assert.strictEqual(E.newState(11, { trait: 'nope' }).trait, null);
+  // 解鎖
+  const fresh = { runs: 0, endings: [], achievements: [] };
+  const start = E.offerTraits(fresh, () => 0, 99);
+  assert.ok(start.length >= 3, '一開始至少 3 張');
+  start.forEach((id) => assert.ok(!D.traits.find((t) => t.id === id).unlock));
+  const rich = { runs: 5, endings: ['office', 'king'], achievements: ['sick', 'scandal', 'parole_ok', 'first_viol'] };
+  assert.strictEqual(E.offerTraits(rich, () => 0, 99).length, D.traits.length, '條件都達成就全部解鎖');
+  assert.strictEqual(E.offerTraits(rich, Math.random).length, 3);
+});
+
+test('v3 存檔可以升級到 v4（加上快轉與特質欄位）', () => {
+  const s = E.newState(8);
+  delete s.ff; delete s.key; delete s.trait;
+  s.v = 3;
+  const up = S.importCode(S.exportCode(s));
+  assert.strictEqual(up.v, 4);
+  assert.strictEqual(up.ff.policy, 'steady');
+  assert.strictEqual(up.key, true);
+  assert.strictEqual(up.trait, null);
 });

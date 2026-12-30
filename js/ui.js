@@ -315,6 +315,7 @@
 
   function renderHint() {
     var s = state, left = s.slots - s.actions.length;
+    if (!s.out && s.ff && !s.key && s.actions.length === 0 && ui.manual !== s.month) return renderQuiet();
     var near = ui.near ? '<p class="near">👉 靠近：<b>' + esc(ui.near.label) + '</b>　按「互動」</p>' : '';
     var lock = s.iso ? '<p class="note warn">你在違規舍，這個月只有 ' + s.slots + ' 個時段，一個人關在房裡。</p>' : '';
     var slot = E.slotNow(s);
@@ -328,7 +329,8 @@
         if (id === 'work') return a.icon + D.workshops[E.workshopOf(s)].name;
         return a ? a.icon + a.name : id;
       }).join('、');
-      head1 = '<p><b>' + slot.name + '</b> <small>' + slot.time + '</small>・在<b>' + areaName(E.areaOf(s)) + '</b>。還有 <b>' + left + '</b> 個時段。</p>';
+      head1 = '<p>' + (s.ff && s.key ? '<span class="tag key">⭐ 關鍵月份</span> ' : '') +
+        '<b>' + slot.name + '</b> <small>' + slot.time + '</small>・在<b>' + areaName(E.areaOf(s)) + '</b>。還有 <b>' + left + '</b> 個時段。</p>';
       note = '<p class="note">這個時段能做：' + acts + '。' + (slot.talkRisk ? '作業時間聊天比較容易被記違規。' : '') +
         '時間到了主管會帶隊換地方，暗掉的區域現在不能去。</p>';
     }
@@ -346,6 +348,102 @@
         render();
       });
     };
+  }
+
+  /* ───── 快轉：平淡的月份 ───── */
+  function policyLine() {
+    var p = D.policies[state.ff.policy] || D.policies.steady;
+    return '<p>作息方針：<b>' + p.icon + ' ' + esc(p.name) + '</b><br><small class="note">' + esc(p.desc) + '</small></p>';
+  }
+  function renderQuiet() {
+    var s = state;
+    setDialog(head('sys', '平淡的一個月', '第 ' + s.month + ' 月') +
+      '<div class="ev-text"><p>這個月看起來沒什麼特別的事。可以照作息方針一路快轉到下一個「關鍵月份」，也可以自己過（自己過的話這個月不會有事件）。</p></div>' +
+      policyLine() +
+      '<div class="row-btns"><button class="btn" id="btn-pol">換方針</button><button class="btn" id="btn-manual">自己過這個月</button></div>' +
+      '<button class="btn primary wide" id="btn-ff">⏩ 快轉到下一個關鍵月份</button>', true);
+    $('btn-pol').onclick = openPolicy;
+    $('btn-manual').onclick = function () { ui.manual = s.month; render(); };
+    $('btn-ff').onclick = function () {
+      var wasOut = !!state.out, wasPrison = state.prison;
+      var res = E.fastForward(state);
+      if (!res) { render(); return; }
+      autosave();
+      worldAfterMonth(wasOut, wasPrison);
+      ui.dialog = { type: 'ff', res: res };
+      render();
+    };
+  }
+
+  function ffLine(r) {
+    var parts = [];
+    if (r.promoted) parts.push('<span class="good">🎉 升上' + E.GRADE_NAME[r.grade] + '</span>');
+    if (r.violation) parts.push('<span class="bad">⚠ 違規：' + esc(r.violation) + '</span>');
+    if (r.reduced) parts.push('⏳ 縮刑 ' + r.reduced + ' 天');
+    if (r.transfer) parts.push('<span class="' + (r.transfer === 'back' ? 'good' : 'bad') + '">📦 下個月移監：' + esc(E.REASON_NAME[r.transfer] || r.transfer) + '</span>');
+    if (r.sick) parts.push('<span class="bad">🚑 撐不住，要進病舍</span>');
+    (r.newAch || []).forEach(function (id) {
+      var a = D.achievements.filter(function (x) { return x.id === id; })[0];
+      if (a) parts.push('<span class="ach">🏆 ' + esc(a.name) + '</span>');
+    });
+    return '<li><b>第 ' + r.month + ' 月</b>：賺 ' + r.earned + ' 元' + (parts.length ? '・' + parts.join('・') : '・平安無事') + '</li>';
+  }
+  function renderFF(res) {
+    var ach = [];
+    res.reports.forEach(function (r) { ach = ach.concat(r.newAch || []); });
+    if (ach.length && !res._metaSaved) { S.unlockAchievements(ach); res._metaSaved = true; }
+    var range = res.reports.length > 1 ? '第 ' + res.from + '～' + res.to + ' 月' : '第 ' + res.from + ' 月';
+    var next = state.out ? '出獄了！接下來是復出的日子。' : '第 ' + state.month + ' 月有事要發生了。';
+    setDialog(head('sys', '快轉 ' + res.reports.length + ' 個月', range + '・照「' + (D.policies[state.ff.policy] || {}).name + '」過日子') +
+      '<ul class="ff-list">' + res.reports.map(ffLine).join('') + '</ul>' +
+      '<p class="sub">這段期間總共：</p>' + fmtDeltas(res.deltas) +
+      '<p class="big">' + next + '</p>' +
+      '<button class="btn primary wide" id="btn-ok">繼續</button>', true);
+    $('btn-ok').onclick = function () {
+      ui.dialog = null;
+      render();
+      if (state.phase === 'plan') toast('第 ' + state.month + ' 月・關鍵月份');
+    };
+  }
+
+  function openPolicy() {
+    var cur = state.ff.policy;
+    var rows = Object.keys(D.policies).map(function (id) {
+      var p = D.policies[id];
+      return '<button class="choice pick' + (id === cur ? ' on' : '') + '" data-pol="' + id + '"><b>' + p.icon + ' ' + esc(p.name) + '</b>' +
+        (id === cur ? '（目前）' : '') + '<small class="lock">' + esc(p.desc) + '</small></button>';
+    }).join('');
+    openModal('<h2>作息方針</h2><p class="note">快轉的月份照這個方針過日子。體力或心情太低時會自動先休息。</p><div class="choices">' + rows + '</div>', function (box) {
+      each(box, '[data-pol]', function (b) {
+        b.onclick = function () {
+          E.setPolicy(state, b.dataset.pol);
+          autosave();
+          closeModal();
+          render();
+          toast('方針改成「' + D.policies[b.dataset.pol].name + '」');
+        };
+      });
+    });
+  }
+
+  /* ───── 開局特質 ───── */
+  function chooseTrait(onPick) {
+    var m = S.meta();
+    var ids = E.offerTraits(m);
+    var locked = D.traits.filter(function (t) { return !E.traitUnlocked(t, m); }).length;
+    var cards = ids.map(function (id) {
+      var t = D.traits.filter(function (x) { return x.id === id; })[0];
+      return '<button class="choice pick" data-trait="' + id + '"><b>' + esc(t.name) + '</b><small class="lock">' + esc(t.desc) + '</small></button>';
+    }).join('');
+    openModal('<h2>這一局的阿椅</h2><p class="note">從 3 張特質挑 1 張，整局有效。</p><div class="choices">' + cards + '</div>' +
+      (locked ? '<p class="note">還有 ' + locked + ' 張特質沒解鎖：拿到特定結局或成就就會開放（看結局圖鑑）。</p>' : ''), function (box) {
+      each(box, '[data-trait]', function (b) {
+        b.onclick = function () { closeModal(); onPick(b.dataset.trait); };
+      });
+    });
+  }
+  function newRun() {
+    chooseTrait(function (tid) { S.countRun(); startGame(E.newState(null, { trait: tid })); });
   }
 
   var OUT_BARKS = {
@@ -436,14 +534,16 @@
       };
       return;
     }
+    if (dg.type === 'ff') return renderFF(dg.res);
     if (dg.type === 'minigame') {
       setDialog('<p>🎮 小遊戲進行中……</p>');
       return;
     }
     if (dg.type === 'night') {
       setDialog(head('sys', '熄燈了', '第 ' + state.month + ' 月') +
-        '<div class="ev-text"><p>' + (state.out ? '城市的燈還亮著，你躺回床上。' : '21:00 點名、就寢。鐵門關上，日光燈一盞一盞熄掉。') + '</p><p>這個月，還有一些事等著你。</p></div>' +
-        '<button class="btn primary wide" id="btn-ok">看看這個月發生什麼事</button>');
+        '<div class="ev-text"><p>' + (state.out ? '城市的燈還亮著，你躺回床上。' : '21:00 點名、就寢。鐵門關上，日光燈一盞一盞熄掉。') + '</p>' +
+        (state.phase === 'summary' ? '<p>平淡的一個月就這樣過去了。</p></div><button class="btn primary wide" id="btn-ok">看月底結算</button>'
+          : '<p>這個月，還有一些事等著你。</p></div><button class="btn primary wide" id="btn-ok">看看這個月發生什麼事</button>'));
       $('btn-ok').onclick = function () { ui.dialog = null; render(); };
       return;
     }
@@ -531,23 +631,32 @@
     bindNextMonth();
   }
 
+  /* 換月後：出獄或移監要換地圖 */
+  function worldAfterMonth(wasOut, wasPrison) {
+    if (!world) return false;
+    if ((state.out && !wasOut) || state.prison !== wasPrison) {
+      ensureWorld();
+      world.setWorkshop(E.workshopOf(state));
+      world.start();
+      world.resize();
+      if (state.out && !wasOut) toast('出獄了！');
+      else toast('移監到' + E.prisonOf(state).name);
+      syncArea(true);
+      world.resetPlayer();
+      return true;
+    }
+    if (state.out) world.resetPlayer();
+    return false;
+  }
+
   function bindNextMonth() {
     $('btn-month').onclick = function () {
       var wasOut = !!state.out, wasPrison = state.prison;
       E.nextMonth(state);
       autosave();
-      if ((state.out && !wasOut) || state.prison !== wasPrison) {
-        ensureWorld();
-        world.setWorkshop(E.workshopOf(state));
-        world.start();
-        world.resize();
-        if (state.out && !wasOut) toast('出獄了！');
-        else toast('移監到' + E.prisonOf(state).name);
-        syncArea(true);
-        world.resetPlayer();
-      } else if (world && state.out) world.resetPlayer();
+      var moved = worldAfterMonth(wasOut, wasPrison);
       render();
-      if (state.phase === 'plan') toast('第 ' + state.month + ' 月開始');
+      if (state.phase === 'plan' && !moved && (state.key || state.out)) toast('第 ' + state.month + ' 月開始');
     };
   }
 
@@ -593,11 +702,12 @@
       '<span>假釋提報 ' + s.parole.tries + ' 次</span><span>病舍 ' + s.sickCount + ' 次</span><span>翻車 ' + s.out.scandals + ' 次</span></div>' +
       '<p>粉絲 ' + s.stats.fans + '｜教化 ' + s.stats.edu + '｜嘴砲 ' + s.stats.mouth + '｜企劃 ' + s.plan + '｜勞作金累計 ' + s.totalEarned + ' 元</p>' +
       '<p class="note">' + esc(mates) + '</p>' + trs +
+      (E.traitOf(s) ? '<p class="note">本局特質：' + esc(E.traitOf(s).name) + '</p>' : '') +
       '<div class="row-btns"><button class="btn" id="btn-gal">結局圖鑑</button><button class="btn" id="btn-title">回標題</button>' +
       '<button class="btn primary" id="btn-again">再玩一次</button></div>', true);
     $('btn-gal').onclick = openGallery;
     $('btn-title').onclick = showTitle;
-    $('btn-again').onclick = function () { S.countRun(); startGame(E.newState()); };
+    $('btn-again').onclick = newRun;
   }
 
   /* ───── 選單視窗 ───── */
@@ -719,16 +829,32 @@
       var got = m.achievements.indexOf(a.id) >= 0;
       return '<div class="gal ' + (got ? 'got' : '') + '"><b>' + (got ? '🏆 ' : '🔒 ') + esc(a.name) + '</b><small>' + esc(a.desc) + '</small></div>';
     }).join('');
+    var UNL = function (u) {
+      if (!u) return '一開始就有';
+      if (u.runs != null) return '玩過 ' + u.runs + ' 輪';
+      if (u.ending) { var e = D.endings.filter(function (x) { return x.id === u.ending; })[0]; return '拿到結局「' + (e && !e.hidden ? e.name : '？？？') + '」'; }
+      if (u.ach) { var a = D.achievements.filter(function (x) { return x.id === u.ach; })[0]; return '拿到成就「' + (a ? a.name : u.ach) + '」'; }
+      return '';
+    };
+    var tr = D.traits.filter(function (t) { return E.traitUnlocked(t, m); }).length;
+    var traits = D.traits.map(function (t) {
+      var got = E.traitUnlocked(t, m);
+      return '<div class="gal ' + (got ? 'got' : '') + '"><b>' + (got ? '🃏 ' : '🔒 ') + esc(t.name) + '</b><small>' + esc(got ? t.desc : '解鎖：' + UNL(t.unlock)) + '</small></div>';
+    }).join('');
     openModal('<h2>結局圖鑑（' + m.endings.length + '/' + D.endings.length + '）</h2><div class="gallery">' + ends + '</div>' +
       '<h2>成就（' + m.achievements.length + '/' + D.achievements.length + '）</h2><div class="gallery">' + achs + '</div>' +
+      '<h2>開局特質（' + tr + '/' + D.traits.length + '）</h2><div class="gallery">' + traits + '</div>' +
       '<p class="note">已玩 ' + m.runs + ' 輪。圖鑑與成就跨輪保留。</p>');
   }
 
   function openMenu() {
     openModal('<h2>選單</h2><div class="menu">' +
+      (state && state.ff && !state.out ? '<button class="btn wide" id="m-pol">作息方針（快轉時用）</button>' : '') +
       '<button class="btn wide" id="m-gal">結局圖鑑與成就</button>' +
       '<button class="btn wide" id="m-help">怎麼玩</button>' +
-      '<button class="btn wide" id="m-title">回標題畫面（已自動存檔）</button></div>', function () {
+      '<button class="btn wide" id="m-title">回標題畫面（已自動存檔）</button></div>' +
+      (state && E.traitOf(state) ? '<p class="note">本局特質：' + esc(E.traitOf(state).name) + '｜' + esc(E.traitOf(state).desc) + '</p>' : ''), function () {
+      if ($('m-pol')) $('m-pol').onclick = openPolicy;
       $('m-gal').onclick = openGallery;
       $('m-help').onclick = openHelp;
       $('m-title').onclick = function () { autosave(); closeModal(); showTitle(); };
@@ -741,7 +867,9 @@
       '互動：靠近發亮的地方或室友，按「互動」（電腦也可以按空白鍵）。點物件或人物，阿椅會自己走過去。\n' +
       '每個月照監所作息走 4 個時段：上午、下午在工場作業，傍晚放封到運動場，晚上回舍房。每個時段只能待在那一區、做那一區能做的事；時間到了主管會帶隊換地方。\n' +
       '作業時間可以認真做、摸魚或偷聊天（比較容易被記違規）。晚上在舍房可以寫信、看借來的書、寫企劃、跟室友聊或睡覺。\n' +
-      '移監：違規一年內 3 次會被移到嚴管監所；監所太擠可能被機動移到東部（會客變少）；二級以上又沒違規可以申請外役監（縮刑更快，但違規就退回）。\n' +
+      '快轉：前 2 個月、有事要發生的月份（假釋、移監、病舍……）和隨機的幾個月是「關鍵月份」，要親手玩、會有事件。其他平淡的月份可以照「作息方針」一路快轉，也可以自己過。方針隨時可以在選單裡換。\n' +
+      '開局特質：每局開始從 3 張特質挑 1 張。拿到特定結局或成就會解鎖更多特質。\n' +
+      '移監：違規一年內 4 次會被移到嚴管監所；監所太擠可能被機動移到東部（會客變少）；二級以上又沒違規可以申請外役監（縮刑更快，但違規就退回）。\n' +
       '累進處遇從第四級往第一級升，三級以上每月會縮短幾天刑期（越乖越短）。刑期過半、二級以上就能提報假釋，駁回要等 4 個月再送。\n' +
       '出獄後換到外面的地圖，玩 6 個月復出：直播賺粉絲但可能翻車，假釋期間翻車 2 次會被撤銷假釋。最後依你的狀態決定結局。\n' +
       '工作台＝作業、角落＝摸魚、籃框／單槓＝運動、牆邊＝散步、床＝睡覺、書桌＝寫信／企劃、書＝讀書、室友＝打屁。合作社用下方按鈕填購物單（不花時段）。\n' +
@@ -769,7 +897,7 @@
   /* ───── 初始化 ───── */
   function init() {
     $('btn-new').onclick = function () {
-      var go = function () { S.countRun(); startGame(E.newState()); };
+      var go = newRun;
       if (S.info('auto')) confirmBox('開新遊戲會覆蓋自動存檔（手動存檔不受影響）。', '開新遊戲', go); else go();
     };
     $('btn-continue').onclick = function () {

@@ -44,6 +44,12 @@
     FARM_MONTH: 10, // 第幾個月以後可以申請外役監
     FARM_LEFT: 8, // 剩餘刑期至少幾個月才能申請
     FARM_RETRY: 6, // 沒過要等幾個月才能再申請
+    // 快轉：平淡的月份照作息方針自動過，只有「關鍵月份」才親手玩
+    TUTORIAL: 2, // 前幾個月一定親手玩
+    KEY_CHANCE: 10, // 沒有特別的事時，這個月變成關鍵月份的機率（%）
+    QUIET_MAX: 5, // 最多連續快轉幾個月
+    FF_MAX: 12, // 一次快轉最多幾個月（保險）
+    KEY_EVENTS_EXTRA: 30, // 關鍵月份多一個事件的機率（%）：事件集中在親手玩的月份
     CHAPTERS: [
       { id: 1, name: '新收適應', from: 1, to: 6 },
       { id: 2, name: '站穩腳步', from: 7, to: 25 },
@@ -90,7 +96,9 @@
   }
 
   /* ───── 建立新遊戲 ───── */
-  function newState(seed) {
+  /* opts.trait：開局特質代號（data/runs.js）；opts.classic：每個月都親手玩（不快轉，測試用） */
+  function newState(seed, opts) {
+    opts = opts || {};
     if (seed == null) seed = (Math.random() * 2147483647) | 0;
     var mates = {};
     Object.keys(D.characters).forEach(function (id) {
@@ -98,7 +106,7 @@
       if (c.mate) mates[id] = { aff: c.startAff || 30, arc: 0 };
     });
     var s = {
-      v: 3,
+      v: 4,
       seed: seed,
       rng: seed,
       month: 1,
@@ -138,14 +146,58 @@
       out: null,
       ending: null,
       prison: 'main',
-      tr: freshTr()
+      tr: freshTr(),
+      trait: null,
+      ff: opts.classic ? null : { policy: 'steady', quiet: 0 },
+      key: true
     };
+    applyTrait(s, opts.trait);
     startMonth(s);
     return s;
   }
 
   function freshTr() {
     return { since: 1, history: [], next: null, apply: null, farmNext: CFG.FARM_MONTH, violMonths: [], farDone: false };
+  }
+
+  /* ───── 開局特質 ───── */
+  function traitOf(s) {
+    if (!s.trait || !D.traits) return null;
+    for (var i = 0; i < D.traits.length; i++) if (D.traits[i].id === s.trait) return D.traits[i];
+    return null;
+  }
+  function traitMod(s, k) {
+    var t = traitOf(s);
+    return (t && t.mods && t.mods[k]) || 0;
+  }
+  function applyTrait(s, id) {
+    if (!id) return;
+    s.trait = id;
+    var t = traitOf(s);
+    if (!t) { s.trait = null; return; }
+    Object.keys(t.fx || {}).forEach(function (k) {
+      if (k === 'money') s.money += t.fx[k];
+      else if (k === 'plan') s.plan = clamp(s.plan + t.fx[k], 0, 100);
+      else if (s.stats[k] != null) s.stats[k] = clamp(s.stats[k] + t.fx[k], 0, 100);
+    });
+  }
+  /* 已解鎖的特質（meta＝跨輪資料：runs、endings、achievements） */
+  function traitUnlocked(t, meta) {
+    var u = t.unlock;
+    if (!u) return true;
+    meta = meta || {};
+    if (u.runs != null) return (meta.runs || 0) >= u.runs;
+    if (u.ending) return (meta.endings || []).indexOf(u.ending) >= 0;
+    if (u.ach) return (meta.achievements || []).indexOf(u.ach) >= 0;
+    return false;
+  }
+  /* 開局抽 3 張特質；rnd 是 0～1 的亂數函式 */
+  function offerTraits(meta, rnd, n) {
+    rnd = rnd || Math.random;
+    var pool = (D.traits || []).filter(function (t) { return traitUnlocked(t, meta); }).map(function (t) { return t.id; });
+    var out = [];
+    while (out.length < (n || 3) && pool.length) out.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]);
+    return out;
   }
 
   function addLog(s, text) {
@@ -283,6 +335,76 @@
     } else {
       s.phase = 'plan';
     }
+    decideKey(s);
+  }
+
+  /* ───── 快轉 ───── */
+  /* 這個月是不是「關鍵月份」（要親手玩、會有事件）。平淡月份可以照作息方針快轉。 */
+  function decideKey(s) {
+    if (!s.ff) { s.key = true; return true; }
+    var key = false;
+    // 連鎖劇情不強制：到期後會排進下一個關鍵月份
+    if (s.out || s.month <= CFG.TUTORIAL || s.phase !== 'plan' || s.iso) key = true;
+    else if (s.ff.quiet >= CFG.QUIET_MAX) key = true;
+    else key = rand(s) * 100 < CFG.KEY_CHANCE;
+    s.key = key;
+    s.ff.quiet = key ? 0 : s.ff.quiet + 1;
+    return key;
+  }
+
+  function setPolicy(s, id) {
+    if (!s.ff || !D.policies || !D.policies[id]) return false;
+    s.ff.policy = id;
+    return true;
+  }
+
+  /* 依作息方針決定現在這個時段做什麼；體力或心情太低時先保命 */
+  function policyAction(s) {
+    var slot = slotNow(s);
+    if (!slot) return { id: 'sleep' };
+    var pol = D.policies && D.policies[(s.ff && s.ff.policy) || 'steady'];
+    var prefs = (pol && pol.slots[slot.id]) || [];
+    if (s.stats.stamina < 25 || s.stats.mood < 25) prefs = ['sleep', 'gym', 'rest'].concat(prefs);
+    if (pol && pol.rotate && pol.rotate.indexOf(slot.id) >= 0 && s.month % 2 === 0) prefs = prefs.slice(1).concat(prefs.slice(0, 1));
+    for (var i = 0; i < prefs.length; i++) {
+      var id = prefs[i];
+      if (id === 'talk') {
+        var t = talkTargets(s).filter(function (m) { return s.mates[m].aff < 60; });
+        if (!t.length) continue;
+        t.sort(function (a, b) { return s.mates[a].aff - s.mates[b].aff; });
+        if (canDoAction(s, 'talk', t[0]).ok) return { id: 'talk', target: t[0] };
+        continue;
+      }
+      if (canDoAction(s, id).ok) return { id: id };
+    }
+    return { id: slot.def };
+  }
+
+  function snapshot(s) {
+    var o = { money: s.money, plan: s.plan };
+    CFG.STAT_KEYS.forEach(function (k) { o[k] = s.stats[k]; });
+    return o;
+  }
+
+  /* 一路快轉到下一個關鍵月份；回傳每個月的月報和總變化 */
+  function fastForward(s) {
+    if (s.phase !== 'plan' || s.key || s.out) return null;
+    var before = snapshot(s), reports = [], from = s.month;
+    while (s.phase === 'plan' && !s.key && !s.out && reports.length < CFG.FF_MAX) {
+      var g = 0;
+      while (s.phase === 'plan' && g++ < 8) {
+        var r = doAction(s, policyAction(s));
+        if (!r.ok) r = doAction(s, { id: slotNow(s) ? slotNow(s).def : 'sleep' });
+        if (!r.ok) r = doAction(s, { id: 'sleep' });
+        if (!r.ok) { beginEvents(s); break; }
+      }
+      if (s.phase !== 'summary') break;
+      reports.push(s.report);
+      nextMonth(s);
+    }
+    var after = snapshot(s), deltas = {};
+    Object.keys(after).forEach(function (k) { if (after[k] !== before[k]) deltas[k] = after[k] - before[k]; });
+    return { from: from, to: from + reports.length - 1, reports: reports, deltas: deltas };
   }
 
   /* 病舍：當月行動作廢，數值拉回 40，然後照常發生事件 */
@@ -362,7 +484,7 @@
     if (act.id === 'work') {
       var w = D.workshops[workshopOf(s)];
       fx.stamina = (fx.stamina || 0) + w.stamina;
-      fx.money = (fx.money || 0) + w.pay;
+      fx.money = (fx.money || 0) + w.pay + traitMod(s, 'workPay');
       Object.keys(w.extra).forEach(function (k) { fx[k] = (fx[k] || 0) + w.extra[k]; });
     }
     if (act.id === 'talk' && act.target) {
@@ -516,6 +638,7 @@
       return findEvent(q.id) != null; // 找不到的（後續階段才有）先留著
     });
     var count = 1 + (rand(s) < 0.5 ? 1 : 0);
+    if (s.ff && !s.out && rand(s) * 100 < CFG.KEY_EVENTS_EXTRA) count++;
     while (list.length < count) {
       var pool = D.events.filter(function (ev) {
         return list.indexOf(ev.id) < 0 && isEligible(s, ev, false);
@@ -541,11 +664,18 @@
       w = w * (1 + Math.min(2, recent / 2));
       var p = prisonOf(s);
       if (p && !s.out && p.visitMul != null) w = w * p.visitMul; // 離家遠，家人就少來
+      if (!s.out && traitMod(s, 'visitMul')) w = w * traitMod(s, 'visitMul');
     }
     return w;
   }
 
   function beginEvents(s) {
+    if (s.ff && !s.key && !s.out) { // 平淡的月份沒有事件，直接結算
+      s.pending = [];
+      s.evIndex = 0;
+      endMonth(s);
+      return;
+    }
     s.pending = pickEvents(s);
     s.evIndex = 0;
     s.evStage = 'main';
@@ -632,7 +762,7 @@
   function violationChance(s) {
     var p = prisonOf(s);
     var mul = (p && !s.out && p.riskMul) || 1; // 外役監靠信任，沒什麼機會犯規
-    return clamp((CFG.RISK_BASE + s.stats.mouth * CFG.RISK_PER_MOUTH + s.m.talks * CFG.RISK_PER_TALK + s.m.risk) * mul, 0, CFG.RISK_MAX);
+    return clamp((CFG.RISK_BASE + traitMod(s, 'risk') + s.stats.mouth * CFG.RISK_PER_MOUTH + s.m.talks * CFG.RISK_PER_TALK + s.m.risk) * mul, 0, CFG.RISK_MAX);
   }
 
   function endMonth(s) {
@@ -679,9 +809,9 @@
 
     // 3. 自然變化
     var decay = {
-      stamina: CFG.DECAY.stamina,
+      stamina: CFG.DECAY.stamina + traitMod(s, 'staminaDecay'),
       mood: CFG.DECAY.mood,
-      fans: s.plan >= 50 ? CFG.FANS_DECAY_WITH_PLAN : CFG.FANS_DECAY
+      fans: Math.min(0, (s.plan >= 50 ? CFG.FANS_DECAY_WITH_PLAN : CFG.FANS_DECAY) + traitMod(s, 'fansDecay'))
     };
     rep.decay = applyFx(s, decay, {});
 
@@ -988,7 +1118,9 @@
     currentEvent: currentEvent, choicesOf: choicesOf, choose: choose,
     nextMonth: nextMonth, buy: buy, useItem: useItem,
     monthScores: monthScores, violationChance: violationChance, workAvg: workAvg,
-    findEvent: findEvent
+    findEvent: findEvent,
+    traitOf: traitOf, traitUnlocked: traitUnlocked, offerTraits: offerTraits,
+    decideKey: decideKey, setPolicy: setPolicy, policyAction: policyAction, fastForward: fastForward
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = G.Engine;
 })(typeof window !== 'undefined' ? window : globalThis);
