@@ -55,6 +55,23 @@ function pickChoice(s, ev, strat) {
   return ok[0].index;
 }
 
+/* 對決出牌：乖寶寶看態度挑最有效的牌、嘴砲派愛耍賤、亂玩就亂出 */
+function pickCard(s, strat) {
+  const d = s.duel, st = D.duelStances[d.stance];
+  if (strat === 'random') return Math.floor(E.rand(s) * d.hand.length);
+  let best = 0, bv = -1e9;
+  d.hand.forEach((id, i) => {
+    const c = D.duelCards[id], mul = c.block ? 1 : (st.mul[id] != null ? st.mul[id] : 1);
+    let v = E.cardPower(s, id) * mul;
+    if (mul === 0) v = -50;
+    if (c.heal && d.cool < d.coolMax * 0.45) v += 30;
+    if (c.block) v = Math.max(d.cool < 15 ? 30 : 5, 0);
+    if (strat === 'mouth' && id === 'trash') v += 15;
+    if (v > bv) { bv = v; best = i; }
+  });
+  return best;
+}
+
 function play(seed, strat) {
   const traits = (D.traits || []).map((t) => t.id);
   const s = E.newState(seed, { trait: traits[seed % traits.length] });
@@ -73,20 +90,22 @@ function play(seed, strat) {
       if (lastPlayed !== s.month) { played++; lastPlayed = s.month; }
       E.choose(s, pickChoice(s, E.currentEvent(s), strat));
     } else if (s.phase === 'summary') E.nextMonth(s);
+    else if (s.phase === 'duel') E.duelPlay(s, pickCard(s, strat));
   }
   return { s, played };
 }
 
 function run(strat, n) {
-  const ends = {}, sum = { out: 0, played: 0, sick: 0, tr: 0, parole: 0, events: 0 };
+  const ends = {}, sum = { out: 0, played: 0, sick: 0, tr: 0, parole: 0, events: 0, duels: 0, wins: 0, boss: 0 };
   for (let i = 0; i < n; i++) {
     const { s, played } = play(1000 + i * 7919, strat);
     ends[s.ending] = (ends[s.ending] || 0) + 1;
     sum.out += s.out.from; sum.played += played; sum.sick += s.sickCount; sum.tr += s.tr.history.length;
     sum.events += Object.keys(s.seen).length;
     if (s.out.type === 'parole') sum.parole++;
+    sum.duels += s.counts.duels || 0; sum.wins += s.counts.duelWins || 0; if (s.flags.boss_win) sum.boss++;
   }
-  return { strat, n, ends, avgOut: sum.out / n, avgPlayed: sum.played / n, avgSick: sum.sick / n, avgTr: sum.tr / n, parole: sum.parole / n, avgEvents: sum.events / n };
+  return { strat, n, ends, avgOut: sum.out / n, avgPlayed: sum.played / n, avgSick: sum.sick / n, avgTr: sum.tr / n, parole: sum.parole / n, avgEvents: sum.events / n, duels: sum.duels / n, winPct: sum.duels ? sum.wins / sum.duels : 0, boss: sum.boss / n };
 }
 
 const args = process.argv.slice(2);
@@ -99,7 +118,7 @@ strats.forEach((st) => {
   total += n;
   Object.keys(r.ends).forEach((k) => { all[k] = (all[k] || 0) + r.ends[k]; });
   const dist = Object.entries(r.ends).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + (v * 100 / n).toFixed(1) + '%').join('、');
-  console.log(`【${st}】${n} 輪｜出獄平均第 ${r.avgOut.toFixed(1)} 月｜假釋 ${(r.parole * 100).toFixed(0)}%｜親手玩 ${r.avgPlayed.toFixed(1)} 個月｜看過事件 ${r.avgEvents.toFixed(0)} 個｜病舍 ${r.avgSick.toFixed(2)} 次｜移監 ${r.avgTr.toFixed(2)} 次`);
+  console.log(`【${st}】${n} 輪｜出獄平均第 ${r.avgOut.toFixed(1)} 月｜假釋 ${(r.parole * 100).toFixed(0)}%｜親手玩 ${r.avgPlayed.toFixed(1)} 個月｜看過事件 ${r.avgEvents.toFixed(0)} 個｜病舍 ${r.avgSick.toFixed(2)} 次｜移監 ${r.avgTr.toFixed(2)} 次｜對決 ${r.duels.toFixed(1)} 場、勝率 ${(r.winPct * 100).toFixed(0)}%、對決贏得假釋 ${(r.boss * 100).toFixed(0)}%`);
   console.log('  ' + dist);
 });
 if (strats.length > 1) {

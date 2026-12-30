@@ -49,6 +49,11 @@
     KEY_CHANCE: 10, // 沒有特別的事時，這個月變成關鍵月份的機率（%）
     QUIET_MAX: 5, // 最多連續快轉幾個月
     FF_MAX: 12, // 一次快轉最多幾個月（保險）
+    // 嘴砲對決
+    DUEL_HAND: 4, // 手牌張數
+    DUEL_COOL: 40, // 冷靜的基本值
+    DUEL_COOL_PER_MOOD: 0.3, // 心情每點加多少冷靜
+    DUEL_BACKFIRE: 8, // 反效果扣自己多少冷靜
     KEY_EVENTS_EXTRA: 30, // 關鍵月份多一個事件的機率（%）：事件集中在親手玩的月份
     CHAPTERS: [
       { id: 1, name: '新收適應', from: 1, to: 6 },
@@ -106,7 +111,7 @@
       if (c.mate) mates[id] = { aff: c.startAff || 30, arc: 0 };
     });
     var s = {
-      v: 4,
+      v: 5,
       seed: seed,
       rng: seed,
       month: 1,
@@ -141,7 +146,7 @@
       report: null,
       parole: { tries: 0, at: null, next: CFG.PAROLE_MONTH, passed: false },
       reducedDays: 0,
-      counts: { letters: 0, streams: 0, jobs: 0 },
+      counts: { letters: 0, streams: 0, jobs: 0, duels: 0, duelWins: 0 },
       letterMonths: [],
       out: null,
       ending: null,
@@ -149,7 +154,8 @@
       tr: freshTr(),
       trait: null,
       ff: opts.classic ? null : { policy: 'steady', quiet: 0 },
-      key: true
+      key: true,
+      duel: null
     };
     applyTrait(s, opts.trait);
     startMonth(s);
@@ -688,9 +694,10 @@
   }
 
   /* 事件文字：{rate} 換成假釋通過率、{left} 換成剩餘刑期 */
-  function textOf(s, ev) {
+  function textOf(s, ev) { return fill(s, ev.text); }
+  function fill(s, str) {
     var p = prisonOf(s);
-    return String(ev.text || '').replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s))
+    return String(str || '').replace(/\{paroleLast\}/g, s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)).replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s))
       .replace(/\{farmRate\}/g, s.tr ? farmRate(s) : '').replace(/\{farmLast\}/g, s.tr ? s.tr.lastRate : '')
       .replace(/\{prison\}/g, p ? p.name : '');
   }
@@ -701,7 +708,7 @@
     ev.choices.forEach(function (c, i) {
       var r = checkReq(s, c.req);
       if (!r.ok && c.hide) return;
-      out.push({ index: i, text: c.text, ok: r.ok, reason: r.reason });
+      out.push({ index: i, text: fill(s, c.text), ok: r.ok, reason: r.reason, duel: !!c.duel });
     });
     return out;
   }
@@ -712,6 +719,12 @@
     var c = ev.choices[idx];
     if (!c || !checkReq(s, c.req).ok) throw new Error('這個選項不能選');
     s.seen[ev.id] = s.month;
+    if (c.duel) { // 嘴砲對決：先打完，結果出來再繼續
+      addLog(s, '【' + ev.title + '】' + c.text);
+      s.duel = startDuel(s, c.duel.opp, { ev: ev.id, idx: idx });
+      s.phase = 'duel';
+      return { duel: true, result: '', deltas: {}, monthEnded: false };
+    }
     var deltas = applyFx(s, c.fx, {});
     if (c.setFlag) [].concat(c.setFlag).forEach(function (f) { s.flags[f] = true; });
     if (c.setWorkshop) {
@@ -736,8 +749,17 @@
       addLog(s, '申請移回原監，下個月出發。');
     } else if (c.transfer === 'stay') {
       s.tr.backAsk = s.month + 6;
+    } else if (c.transfer === 'farm_roll') {
+      farmDecide(s, rand(s) * 100 < (s.tr.lastRate != null ? s.tr.lastRate : farmRate(s)));
     }
+    if (c.parole === 'roll') paroleDecide(s, rand(s) * 100 < (s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)));
     addLog(s, '【' + ev.title + '】' + c.text);
+    var ended = advance(s);
+    return { result: c.result || '', deltas: deltas, monthEnded: ended };
+  }
+
+  /* 這個事件結束，換下一個；全部結束就進入行動（月初）或月底結算 */
+  function advance(s) {
     s.evIndex++;
     var done = s.evIndex >= s.pending.length;
     if (done) {
@@ -748,7 +770,165 @@
         endMonth(s);
       }
     }
-    return { result: c.result || '', deltas: deltas, monthEnded: done && s.phase === 'summary' };
+    return done && s.phase === 'summary';
+  }
+
+  /* 在目前事件後面插入一個事件（審查結果） */
+  function insertNext(s, id) { s.pending.splice(s.evIndex + 1, 0, id); }
+
+  /* 假釋審查結果：對決或書面審查之後呼叫 */
+  function paroleDecide(s, ok) {
+    var rate = s.parole.lastRate;
+    if (ok) {
+      s.parole.passed = true;
+      addLog(s, '假釋審查通過！' + (rate != null ? '（通過率 ' + rate + '%）' : ''));
+      insertNext(s, s.prison && s.prison !== 'main' ? 'parole_pass_away' : 'parole_pass');
+    } else {
+      s.parole.next = s.month + CFG.PAROLE_RETRY;
+      s.flags.parole_failed = true;
+      addLog(s, '假釋被駁回。' + (rate != null ? '（通過率 ' + rate + '%）' : ''));
+      insertNext(s, 'parole_fail');
+    }
+  }
+
+  /* 外役監遴選結果 */
+  function farmDecide(s, ok) {
+    if (ok) {
+      transfer(s, 'farm', 'farm');
+      insertNext(s, 'tr_to_farm');
+    } else {
+      s.tr.farmNext = s.month + CFG.FARM_RETRY;
+      addLog(s, '外役監遴選沒過。');
+      insertNext(s, 'tr_farm_fail');
+    }
+  }
+
+  /* ───── 嘴砲對決 ───── */
+  function shuffle(s, arr) {
+    for (var i = arr.length - 1; i > 0; i--) {
+      var j = Math.floor(rand(s) * (i + 1)), t = arr[i];
+      arr[i] = arr[j];
+      arr[j] = t;
+    }
+    return arr;
+  }
+  /* 好感最高的室友（出獄後看粉絲） */
+  function bestAff(s) {
+    if (s.out) return s.stats.fans;
+    var best = 0;
+    Object.keys(s.mates).forEach(function (m) { if (s.mates[m].aff > best) best = s.mates[m].aff; });
+    return best;
+  }
+  function duelStat(s, k) { return k === 'bestAff' ? bestAff(s) : (s.stats[k] || 0); }
+  function cardPower(s, id) {
+    var c = D.duelCards[id];
+    return c.block ? 0 : Math.round(c.base + duelStat(s, c.stat) * (c.per || 0));
+  }
+  /* 依數值組牌組：數值越高，那種牌越多張 */
+  function buildDeck(s) {
+    var deck = [];
+    Object.keys(D.duelCards).forEach(function (id) {
+      var d = D.duelCards[id].deck, n = d.base;
+      d.bonus.forEach(function (b) { if (duelStat(s, b[0]) >= b[1]) n += b[2]; });
+      for (var i = 0; i < n; i++) deck.push(id);
+    });
+    return deck;
+  }
+  function drawCard(s, d) {
+    if (!d.deck.length) { d.deck = shuffle(s, d.discard); d.discard = []; }
+    if (d.deck.length) d.hand.push(d.deck.pop());
+  }
+  function pickStance(s, o, not) {
+    var keys = Object.keys(o.stances).filter(function (k) { return k !== not; });
+    var total = keys.reduce(function (t, k) { return t + o.stances[k]; }, 0);
+    var r = rand(s) * total;
+    for (var i = 0; i < keys.length; i++) { r -= o.stances[keys[i]]; if (r <= 0) return keys[i]; }
+    return keys[keys.length - 1];
+  }
+  function duelHp(s, o) {
+    var hp = o.hp;
+    if (o.hpFrom === 'parole') hp = o.hp - (s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)) * (o.hpPer || 1);
+    if (o.hpFrom === 'farm') hp = o.hp - (s.tr.lastRate != null ? s.tr.lastRate : farmRate(s)) * (o.hpPer || 1);
+    return Math.max(20, Math.round(hp));
+  }
+  function startDuel(s, oppId, ctx) {
+    var o = D.duelOpponents[oppId];
+    if (!o) throw new Error('沒有這個對手：' + oppId);
+    var hp = duelHp(s, o), cool = Math.round(CFG.DUEL_COOL + s.stats.mood * CFG.DUEL_COOL_PER_MOOD);
+    var d = { opp: oppId, hp: hp, hpMax: hp, cool: cool, coolMax: cool, round: 1, rounds: o.rounds || 6,
+      deck: shuffle(s, buildDeck(s)), discard: [], hand: [], stance: null, block: false, rage: false, ctx: ctx, last: null };
+    for (var i = 0; i < CFG.DUEL_HAND; i++) drawCard(s, d);
+    d.stance = pickStance(s, o);
+    s.counts.duels = (s.counts.duels || 0) + 1;
+    return d;
+  }
+  /* 對手這回合的攻擊力（魔王會翻違規紀錄） */
+  function duelAtk(s, d) {
+    var o = D.duelOpponents[d.opp];
+    return o.atk + (d.rage && o.rage ? o.rage.atk : 0) + (o.boss ? Math.min(4, s.violations) : 0);
+  }
+  /* 打出手上第 i 張牌；回傳這回合發生什麼事，打完會帶 done / win */
+  function duelPlay(s, i) {
+    var d = s.duel;
+    if (s.phase !== 'duel' || !d) throw new Error('沒有進行中的對決');
+    var id = d.hand[i];
+    if (!id) throw new Error('沒有這張牌');
+    var o = D.duelOpponents[d.opp], st = D.duelStances[d.stance], c = D.duelCards[id];
+    d.hand.splice(i, 1);
+    d.discard.push(id);
+    var mul = c.block ? 1 : (st.mul[id] != null ? st.mul[id] : 1);
+    var r = { card: id, stance: d.stance, mul: mul, dmg: 0, heal: 0, atk: 0, backfire: 0, risk: 0 };
+    if (c.block) d.block = true;
+    else {
+      r.dmg = Math.round(cardPower(s, id) * mul);
+      d.hp = Math.max(0, d.hp - r.dmg);
+    }
+    if (c.heal && mul > 0) {
+      r.heal = Math.round((c.heal + s.stats.edu * (c.healPer || 0)) * Math.max(mul, 0.5));
+      d.cool = Math.min(d.coolMax, d.cool + r.heal);
+    }
+    if (mul === 0) { r.backfire = CFG.DUEL_BACKFIRE; d.cool = Math.max(0, d.cool - r.backfire); }
+    if (id === 'trash' && st.riskTrash && !s.out) { s.m.risk += st.riskTrash; r.risk = st.riskTrash; }
+    r.label = c.block ? '擋下一句' : mul === 0 ? '反效果！' : mul >= 1.5 ? '超有效！' : mul >= 1 ? '有效' : '沒什麼用';
+    if (d.hp <= 0) return endDuel(s, true, r, 'win');
+    if (o.rage && !d.rage && d.hp <= d.hpMax / 2) { d.rage = true; r.rage = o.rage.line; }
+    if (d.cool > 0) {
+      var atk = duelAtk(s, d);
+      if (d.block) { atk = 0; d.block = false; r.blocked = true; }
+      r.atk = atk;
+      d.cool = Math.max(0, d.cool - atk);
+    }
+    if (d.cool <= 0) return endDuel(s, false, r, 'cool');
+    d.round++;
+    if (d.round > d.rounds) return endDuel(s, false, r, 'time');
+    drawCard(s, d);
+    d.stance = pickStance(s, o, c.block ? d.stance : null);
+    var lines = D.duelStances[d.stance].lines || [];
+    r.line = lines.length ? lines[Math.floor(rand(s) * lines.length)] : '';
+    d.last = r;
+    return r;
+  }
+  function endDuel(s, win, r, why) {
+    var d = s.duel, o = D.duelOpponents[d.opp];
+    var ev = findEvent(d.ctx.ev), c = ev.choices[d.ctx.idx], out = (win ? c.duel.win : c.duel.lose) || {};
+    var deltas = applyFx(s, out.fx, {});
+    if (out.setFlag) [].concat(out.setFlag).forEach(function (f) { s.flags[f] = true; });
+    if (out.chain) s.queue.push({ id: out.chain.id, at: s.month + (out.chain.after || 1) });
+    if (win) s.counts.duelWins = (s.counts.duelWins || 0) + 1;
+    if (c.duel.special === 'parole') { if (win) s.flags.boss_win = true; paroleDecide(s, win); }
+    if (c.duel.special === 'farm') farmDecide(s, win);
+    addLog(s, '嘴砲對決' + (win ? '勝利' : '落敗') + '：' + o.name);
+    s.duel = null;
+    s.phase = 'events';
+    r.done = true;
+    r.win = win;
+    r.why = why;
+    r.result = out.result || '';
+    r.deltas = deltas;
+    r.title = ev.title;
+    r.who = ev.who;
+    r.monthEnded = advance(s);
+    return r;
   }
 
   /* ───── 月底結算 ───── */
@@ -905,19 +1085,11 @@
       return out;
     }
     if (s.parole.at != null && s.month >= s.parole.at) {
+      // 假釋審查會：可以親自上場對決，也可以交給書面審查（照通過率擲骰）
       s.parole.at = null;
-      var rate = paroleRate(s);
-      s.parole.lastRate = rate;
-      if (rand(s) * 100 < rate) {
-        s.parole.passed = true;
-        addLog(s, '假釋審查通過！（通過率 ' + rate + '%）');
-        out.push(s.prison && s.prison !== 'main' ? 'parole_pass_away' : 'parole_pass');
-      } else {
-        s.parole.next = s.month + CFG.PAROLE_RETRY;
-        s.flags.parole_failed = true;
-        addLog(s, '假釋被駁回。（通過率 ' + rate + '%）');
-        out.push('parole_fail');
-      }
+      s.parole.lastRate = paroleRate(s);
+      out.push('parole_hearing');
+      return out;
     } else if (paroleEligible(s)) {
       out.push('parole_offer');
     }
@@ -993,16 +1165,10 @@
       return out;
     }
     if (t.apply != null && s.month >= t.apply) {
+      // 遴選面談：親自上場對決，或交給書面審查
       t.apply = null;
-      var rate = farmRate(s);
-      t.lastRate = rate;
-      if (rand(s) * 100 < rate) {
-        transfer(s, 'farm', 'farm');
-        out.push('tr_to_farm');
-      } else {
-        t.farmNext = s.month + CFG.FARM_RETRY;
-        out.push('tr_farm_fail');
-      }
+      t.lastRate = farmRate(s);
+      out.push('tr_farm_hearing');
       return out;
     }
     if (s.prison === 'far' && s.month - t.since >= CFG.FAR_STAY && s.month >= (t.backAsk || 0)) out.push('tr_far_back');
@@ -1056,6 +1222,9 @@
     var ms = Object.keys(s.mates).filter(function (m) { return !D.characters[m] || !D.characters[m].prison || D.characters[m].prison === 'main'; });
     if (ms.length >= 6 && ms.every(function (m) { return s.mates[m].aff >= 60; })) unlock('all_mates');
     if (s.flags.been_farm) unlock('farm');
+    if (s.counts && s.counts.duelWins > 0) unlock('duel_win');
+    if (s.counts && s.counts.duelWins >= 10) unlock('duel10');
+    if (s.flags.boss_win) unlock('boss');
     if (s.tr && s.tr.history.length >= 3) unlock('tour');
     if (s.stats.mouth >= 100) unlock('mouth100');
     if (s.grade <= 3) unlock('grade3');
@@ -1120,6 +1289,7 @@
     monthScores: monthScores, violationChance: violationChance, workAvg: workAvg,
     findEvent: findEvent,
     traitOf: traitOf, traitUnlocked: traitUnlocked, offerTraits: offerTraits,
+    startDuel: startDuel, duelPlay: duelPlay, cardPower: cardPower, buildDeck: buildDeck, duelAtk: duelAtk,
     decideKey: decideKey, setPolicy: setPolicy, policyAction: policyAction, fastForward: fastForward
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = G.Engine;

@@ -10,6 +10,21 @@
 
   /* ───────── 假釋（系統事件） ───────── */
 
+  // 假釋審查會（最終魔王）：親自上場打嘴砲對決，或交書面資料照通過率擲骰
+  E.push({
+    id: 'parole_hearing', who: 'board', system: true,
+    title: '假釋審查會',
+    text: '審查會的日子到了。教誨師在門口幫你整了整衣領：\n「你可以親自進去陳述，也可以只交書面資料。書面的話，照你的紀錄大概 {paroleLast}% 會過。」\n「親自講的話……就看你的嘴了。紀錄越好，委員越好說服。」',
+    choices: [
+      { text: '親自上場陳述（嘴砲對決・最終魔王）',
+        duel: { opp: 'board', special: 'parole',
+          win: { fx: { mood: 10, mouth: 2, edu: 2 }, result: '主任委員沉默了很久，在文件上簽了名。\n「你很會講。希望你出去以後，做的跟說的一樣好。」' },
+          lose: { fx: { mood: -6 }, result: '「謝謝你的陳述。」\n主任委員的語氣很客氣。客氣到你已經知道結果了。' } } },
+      { text: '交書面資料就好（照通過率 {paroleLast}% 決定）', parole: 'roll', fx: { mood: -1 },
+        result: '你把資料交出去，回舍房等。\n這一次，你決定讓紀錄自己說話。' }
+    ]
+  });
+
   E.push({
     id: 'parole_offer', who: 'guard', system: true,
     title: '可以提報假釋了',

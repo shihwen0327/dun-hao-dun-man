@@ -103,6 +103,14 @@
       name: '椅子腿', role: '頭號粉絲', desc: '從阿椅第一次開台就在。帳號頭貼是一支椅子腳。',
       look: { skin: '#f3cfa8', hair: '#e8873a', hairStyle: 'messy', outfit: '#6b8f71', accent: '#f0c419', mouth: 'open' }
     },
+    board: {
+      name: '審查委員', role: '假釋／遴選委員', desc: '看過上千份更生計畫書，最擅長的表情是「嗯」。',
+      look: { skin: '#e8c29a', hair: '#9a9aa2', hairStyle: 'short', outfit: '#3b3b46', accent: '#c9c9d1', acc: 'glasses', mouth: 'flat', brows: true }
+    },
+    troll: {
+      name: '鍵盤俠', role: '直播酸民', desc: '頭貼是黑底白字一個「呵」。每台都有他。',
+      look: { skin: '#e9c7a3', hair: '#2a2a2e', hairStyle: 'messy', outfit: '#4a4a52', accent: '#9be564', acc: 'headset', mouth: 'smirk' }
+    },
     sys: {
       name: '旁白', role: '', desc: '',
       look: null

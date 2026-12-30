@@ -48,6 +48,21 @@
   });
 
   /* ───── 外役監 ───── */
+  // 遴選面談：親自上場對決，或交書面資料照遴選通過率擲骰
+  E.push({
+    id: 'tr_farm_hearing', who: 'board', system: true,
+    title: '外役監遴選面談',
+    text: '外役監遴選委員今天來面談。\n教誨師說：「可以進去當面談，也可以只看書面積分。書面的話，大概 {farmLast}% 會過。」',
+    choices: [
+      { text: '進去當面談（嘴砲對決）',
+        duel: { opp: 'farmboard', special: 'farm',
+          win: { fx: { mood: 5, edu: 1 }, result: '委員在表格上打了一個勾：「你講話很有條理。農場需要做事認真的人。」' },
+          lose: { fx: { mood: -4 }, result: '委員點點頭，說會「綜合考量」。\n你知道「綜合考量」是什麼意思。' } } },
+      { text: '看書面積分就好（照通過率 {farmLast}% 決定）', transfer: 'farm_roll',
+        result: '你在舍房等結果。窗外有一隻麻雀，你決定把牠當成好預兆。' }
+    ]
+  });
+
   E.push({
     id: 'tr_farm_offer', who: 'guard', system: true,
     title: '外役監遴選',

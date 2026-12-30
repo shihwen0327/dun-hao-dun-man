@@ -7,7 +7,7 @@
  */
 (function (G) {
   'use strict';
-  var VERSION = 4;
+  var VERSION = 5;
   var PREFIX = 'dhdm_';
   var CODE_HEAD = 'DHDM';
 
@@ -74,6 +74,15 @@
       st.ff = st.ff || { policy: 'steady', quiet: 0 };
       st.key = true;
       if (st.trait === undefined) st.trait = null;
+      return st;
+    },
+    // v4 → v5：加上嘴砲對決（進行中的對決、對決次數）
+    4: function (st) {
+      st.duel = st.duel || null;
+      st.counts = st.counts || {};
+      st.counts.duels = st.counts.duels || 0;
+      st.counts.duelWins = st.counts.duelWins || 0;
+      if (st.phase === 'duel' && !st.duel) st.phase = 'events';
       return st;
     }
   };

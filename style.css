@@ -234,3 +234,24 @@ textarea { width: 100%; margin-top: 8px; background: #11131a; color: var(--text)
 .ff-list li { padding: 3px 0; border-bottom: 1px dashed var(--line); }
 .choice.pick { padding-left: 10px; }
 .choice.pick.on { border-color: var(--accent); }
+
+/* 嘴砲對決 */
+.duel-tag { font-size: .7rem; padding: 0 5px; vertical-align: middle; }
+.duel-bars { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.dbar { display: grid; grid-template-columns: 4.5em 1fr 2.2em; align-items: center; gap: 6px; font-size: .8rem; }
+.dbar b { text-align: right; }
+.dbar.hp .fill { background: var(--bad); }
+.dbar.cool .fill { background: #6fb6ff; }
+.duel-log { background: #11131a; border-radius: 6px; padding: 5px 8px; font-size: .85rem; margin: 6px 0; }
+.duel-log p { margin: 2px 0; }
+.stance { background: var(--panel2); border: 2px solid var(--accent); border-radius: var(--radius); padding: 6px 8px; margin: 6px 0; }
+.stance small { display: block; color: var(--muted); font-size: .78rem; margin-top: 2px; }
+.stance i { color: var(--muted); font-size: .82rem; }
+.dcards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dcard { position: relative; text-align: left; background: var(--panel2); border: 2px solid var(--line); border-radius: var(--radius);
+  padding: 7px 8px 7px 30px; box-shadow: 0 3px 0 #000; color: var(--text); font: inherit; cursor: pointer; }
+.dcard .key { position: absolute; left: 6px; top: 8px; width: 18px; height: 18px; border-radius: 50%; background: #11131a; color: var(--accent);
+  font-size: .7rem; line-height: 18px; text-align: center; }
+.dcard small { display: block; color: var(--muted); font-size: .74rem; }
+.dcard:hover { border-color: var(--accent); }
+.dcard:active { transform: translateY(2px); box-shadow: 0 1px 0 #000; }

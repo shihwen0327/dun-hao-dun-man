@@ -308,6 +308,7 @@
       case 'plan': return renderHint();
       case 'sick': return renderSick();
       case 'events': return renderEvent();
+      case 'duel': return renderDuel();
       case 'summary': return renderSummary();
       case 'ending': return renderEnding();
     }
@@ -348,6 +349,78 @@
         render();
       });
     };
+  }
+
+  /* ───── 嘴砲對決 ───── */
+  function dbar(label, v, max, cls) {
+    return '<div class="dbar ' + cls + '"><span>' + label + '</span><span class="bar"><span class="fill" style="width:' +
+      Math.round(v * 100 / max) + '%"></span></span><b>' + v + '</b></div>';
+  }
+  function duelMoveText(r) {
+    var c = D.duelCards[r.card];
+    var cls = r.mul === 0 ? 'bad' : r.mul >= 1.5 ? 'good' : r.mul < 1 ? 'note' : '';
+    var t = '你打出 ' + c.icon + '「' + esc(c.name) + '」：<b class="' + cls + '">' + r.label + '</b>';
+    if (r.dmg) t += '（氣勢 −' + r.dmg + '）';
+    if (r.heal) t += '<span class="good">（冷靜 +' + r.heal + '）</span>';
+    if (r.backfire) t += '<span class="bad">（被反嗆，冷靜 −' + r.backfire + '）</span>';
+    if (r.risk) t += '<span class="bad">（對主管耍賤，違規機率 +' + r.risk + '%）</span>';
+    var out = '<p>' + t + '</p>';
+    if (r.rage) out += '<p class="bad">' + esc(r.rage) + '</p>';
+    if (r.blocked) out += '<p class="good">對方被你帶偏，這回合沒回嘴。</p>';
+    else if (r.atk) out += '<p>對方回嘴：<span class="bad">冷靜 −' + r.atk + '</span></p>';
+    return out;
+  }
+  function renderDuel() {
+    var d = state.duel, o = D.duelOpponents[d.opp], st = D.duelStances[d.stance], last = ui.duelLast;
+    var cards = d.hand.map(function (id, i) {
+      var c = D.duelCards[id], pw = E.cardPower(state, id);
+      return '<button class="dcard" data-card="' + i + '"><span class="key">' + (i + 1) + '</span><b>' + c.icon + ' ' + esc(c.name) + '</b>' +
+        '<small>' + (c.block ? '擋一句・換態度' : '力量 ' + pw + (c.heal ? '・回冷靜' : '')) + '</small></button>';
+    }).join('');
+    setDialog(head(o.who, o.name, '🗯 嘴砲對決・第 ' + d.round + '/' + d.rounds + ' 回合' + (o.boss ? '・最終魔王' : '')) +
+      '<div class="duel-bars">' + dbar('對方氣勢', d.hp, d.hpMax, 'hp') + dbar('你的冷靜', d.cool, d.coolMax, 'cool') + '</div>' +
+      (last ? '<div class="duel-log">' + duelMoveText(last) + '</div>' : '<div class="ev-text">' + paras(o.intro) + '</div>') +
+      '<div class="stance"><b>' + st.icon + ' 他現在：' + esc(st.name) + '</b>' + (last && last.line ? ' <i>' + esc(last.line) + '</i>' : '') +
+      '<small>' + esc(st.hint) + '</small></div>' +
+      '<div class="dcards">' + cards + '</div>' +
+      '<p class="note">挑一張牌打出去。打中他現在的弱點會加倍；打錯會沒效，甚至反效果。氣勢歸零你贏；冷靜歸零或回合用完你輸。</p>', true);
+    each($('dialog'), '[data-card]', function (b) {
+      b.onclick = function () {
+        var r = E.duelPlay(state, +b.dataset.card);
+        autosave();
+        if (r.done) { ui.duelLast = null; ui.dialog = { type: 'duelEnd', r: r }; }
+        else ui.duelLast = r;
+        render();
+      };
+    });
+  }
+  function renderDuelEnd(r) {
+    var why = r.win ? '' : r.why === 'time' ? '時間到，對方不想再聽了。' : '你的冷靜先用完了。';
+    setDialog(head(r.who, r.title, '嘴砲對決結果') +
+      '<div class="duel-log">' + duelMoveText(r) + '</div>' +
+      '<p class="big ' + (r.win ? 'good' : 'bad') + '">' + (r.win ? '🏆 對決勝利！' : '💥 對決落敗') + '</p>' +
+      (why ? '<p class="note">' + why + '</p>' : '') +
+      '<div class="ev-text">' + paras(r.result) + '</div>' + fmtDeltas(r.deltas) +
+      '<button class="btn primary wide" id="btn-ok">繼續</button>', true);
+    $('btn-ok').onclick = function () {
+      ui.dialog = null;
+      refreshWorld();
+      render();
+      showDeltas(r.deltas);
+    };
+  }
+  /* 事件中途移監（外役監遴選通過）時換地圖 */
+  function refreshWorld() {
+    if (!world || !state) return;
+    var kind = state.out ? 'out' : 'in:' + (state.prison || 'main');
+    if (kind === worldKind) return;
+    ensureWorld();
+    world.setWorkshop(E.workshopOf(state));
+    world.start();
+    world.resize();
+    syncArea(true);
+    world.resetPlayer();
+    if (!state.out) toast('移監到' + E.prisonOf(state).name);
   }
 
   /* ───── 快轉：平淡的月份 ───── */
@@ -535,6 +608,7 @@
       return;
     }
     if (dg.type === 'ff') return renderFF(dg.res);
+    if (dg.type === 'duelEnd') return renderDuelEnd(dg.r);
     if (dg.type === 'minigame') {
       setDialog('<p>🎮 小遊戲進行中……</p>');
       return;
@@ -552,6 +626,7 @@
         '<button class="btn primary wide" id="btn-ok">繼續</button>', true);
       $('btn-ok').onclick = function () {
         ui.dialog = null;
+        refreshWorld();
         if (state.phase === 'plan' && world) { world.setWorkshop(E.workshopOf(state)); }
         render();
       };
@@ -584,7 +659,7 @@
     var counter = state.evStage === 'pre' ? '月初' : '事件 ' + (state.evIndex + 1) + '/' + state.pending.length;
     var choices = E.choicesOf(state, ev).map(function (ch, n) {
       return '<button class="choice" data-c="' + ch.index + '"' + (ch.ok ? '' : ' disabled') + '>' +
-        '<span class="key">' + (n + 1) + '</span>' + esc(ch.text) +
+        '<span class="key">' + (n + 1) + '</span>' + esc(ch.text) + (ch.duel ? ' <span class="tag duel-tag">🗯 對決</span>' : '') +
         (ch.ok ? '' : '<small class="lock">🔒 ' + esc(ch.reason) + '</small>') + '</button>';
     }).join('');
     setDialog(head(ev.who, ev.title, c.name + '・' + counter) +
@@ -593,6 +668,7 @@
       b.onclick = function () {
         var r = E.choose(state, +b.dataset.c);
         autosave();
+        if (r.duel) { ui.duelLast = null; ui.dialog = null; render(); return; }
         ui.dialog = { type: 'result', title: ev.title, who: ev.who, result: r.result, deltas: r.deltas };
         render();
         showDeltas(r.deltas);
@@ -868,6 +944,7 @@
       '每個月照監所作息走 4 個時段：上午、下午在工場作業，傍晚放封到運動場，晚上回舍房。每個時段只能待在那一區、做那一區能做的事；時間到了主管會帶隊換地方。\n' +
       '作業時間可以認真做、摸魚或偷聊天（比較容易被記違規）。晚上在舍房可以寫信、看借來的書、寫企劃、跟室友聊或睡覺。\n' +
       '快轉：前 2 個月、有事要發生的月份（假釋、移監、病舍……）和隨機的幾個月是「關鍵月份」，要親手玩、會有事件。其他平淡的月份可以照「作息方針」一路快轉，也可以自己過。方針隨時可以在選單裡換。\n' +
+      '嘴砲對決：有些事件可以選「對決」，用出牌的方式吵贏對方。每回合對手會擺出一種態度（火大、照規矩、冷淡、好奇、懷疑、嗆聲），看提示挑一張最有效的牌。牌的力量看你的數值：耍賤看嘴砲、講道理看教化、裝可憐看人際、冠軍光環看粉絲、搬靠山看最好的室友。假釋審查會是最終魔王，紀錄越好越好說服；也可以只交書面資料照通過率決定。\n' +
       '開局特質：每局開始從 3 張特質挑 1 張。拿到特定結局或成就會解鎖更多特質。\n' +
       '移監：違規一年內 4 次會被移到嚴管監所；監所太擠可能被機動移到東部（會客變少）；二級以上又沒違規可以申請外役監（縮刑更快，但違規就退回）。\n' +
       '累進處遇從第四級往第一級升，三級以上每月會縮短幾天刑期（越乖越短）。刑期過半、二級以上就能提報假釋，駁回要等 4 個月再送。\n' +
@@ -885,7 +962,7 @@
     var tag = (document.activeElement && document.activeElement.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if (/^[1-4]$/.test(e.key)) {
-      var btns = $('dialog').querySelectorAll('.choice');
+      var btns = $('dialog').querySelectorAll('.choice, .dcard');
       var b = btns[+e.key - 1];
       if (b && !b.disabled) { b.click(); e.preventDefault(); }
     } else if ((e.key === 'Enter' || e.key === ' ') && busy()) {

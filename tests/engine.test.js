@@ -6,8 +6,8 @@ const path = require('path');
 
 const root = path.join(__dirname, '..');
 const DATA = ['data/characters.js', 'data/items.js', 'data/events.js', 'data/events-mates.js', 'data/events-life.js',
-  'data/events-daily.js', 'data/events-out.js', 'data/events-transfer.js', 'data/events-prisons.js', 'data/endings.js',
-  'data/map.js', 'data/outside.js', 'data/prisons.js', 'data/runs.js'].filter((f) => require('fs').existsSync(path.join(root, f)));
+  'data/events-daily.js', 'data/events-out.js', 'data/events-transfer.js', 'data/events-prisons.js', 'data/events-duels.js', 'data/endings.js',
+  'data/map.js', 'data/outside.js', 'data/prisons.js', 'data/runs.js', 'data/duels.js'].filter((f) => require('fs').existsSync(path.join(root, f)));
 DATA.concat(['js/engine.js', 'js/save.js']).forEach((f) => require(path.join(root, f)));
 const D = globalThis.GAME_DATA;
 const E = globalThis.Engine;
@@ -40,6 +40,8 @@ function playRandom(seed, stopAt) {
       E.choose(s, ok[Math.floor(E.rand(s) * ok.length)].index);
     } else if (s.phase === 'summary') {
       E.nextMonth(s);
+    } else if (s.phase === 'duel') {
+      E.duelPlay(s, Math.floor(E.rand(s) * s.duel.hand.length));
     } else {
       assert.fail('未知的階段：' + s.phase);
     }
@@ -64,7 +66,10 @@ test('事件資料格式正確', () => {
       if (c.setWorkshop) assert.ok(D.workshops[c.setWorkshop]);
       Object.keys((c.fx && c.fx.aff) || {}).forEach((m) => assert.ok(MATES.includes(m), ev.id + ' 好感對象不是室友：' + m));
       Object.keys((c.fx && c.fx.item) || {}).forEach((i) => assert.ok(D.items[i], ev.id + ' 道具不存在：' + i));
-      assert.ok(c.result, ev.id + ' 的選項要有結果文字');
+      if (c.duel) {
+        assert.ok(D.duelOpponents[c.duel.opp], ev.id + ' 對決對手不存在：' + c.duel.opp);
+        assert.ok(c.duel.win && c.duel.win.result && c.duel.lose && c.duel.lose.result, ev.id + ' 對決要有輸贏結果文字');
+      } else assert.ok(c.result, ev.id + ' 的選項要有結果文字');
     });
   });
 });
@@ -200,10 +205,14 @@ function stateAt(month, grade) {
 }
 function finishMonth(s) {
   let n = 0;
-  while ((s.phase === 'plan' || s.phase === 'events' || s.phase === 'sick') && n++ < 20) {
+  while ((s.phase === 'plan' || s.phase === 'events' || s.phase === 'sick' || s.phase === 'duel') && n++ < 40) {
     if (s.phase === 'plan') E.skipRest(s);
     else if (s.phase === 'sick') E.resolveSick(s);
-    else E.choose(s, E.choicesOf(s, E.currentEvent(s)).find((c) => c.ok).index);
+    else if (s.phase === 'duel') E.duelPlay(s, 0);
+    else {
+      const ok = E.choicesOf(s, E.currentEvent(s)).filter((c) => c.ok);
+      E.choose(s, (ok.find((c) => !c.duel) || ok[0]).index);
+    }
   }
 }
 
@@ -230,8 +239,11 @@ test('假釋：刑期過半＋二級才會被問；提報後 2 個月出結果�
   finishMonth(s);
   // 強制駁回：把通過率壓到最低
   s.violations = 30; s.stats.edu = 0;
-  E.nextMonth(s); // 28 出結果
-  const first = s.pending[0];
+  E.nextMonth(s); // 28 審查會
+  assert.strictEqual(s.pending[0], 'parole_hearing');
+  assert.match(E.choicesOf(s, E.currentEvent(s))[1].text, new RegExp(s.parole.lastRate + '%'));
+  E.choose(s, 1); // 交書面資料（擲骰）
+  const first = s.pending[1];
   assert.ok(first === 'parole_pass' || first === 'parole_fail');
   if (first === 'parole_fail') {
     assert.strictEqual(s.parole.next, 32);
@@ -504,8 +516,10 @@ test('外役監申請流程：月初問 → 申請 → 下個月公布', () => {
   }
   assert.strictEqual(s.tr.apply, 17);
   finishMonth(s);
-  E.nextMonth(s); // 17
-  const first = s.pending.find((id) => /^tr_/.test(id));
+  E.nextMonth(s); // 17 遴選面談
+  assert.strictEqual(s.pending[0], 'tr_farm_hearing');
+  E.choose(s, 1); // 書面積分
+  const first = s.pending[1];
   assert.ok(first === 'tr_to_farm' || first === 'tr_farm_fail');
   if (first === 'tr_to_farm') assert.strictEqual(s.prison, 'farm');
 });
@@ -543,6 +557,7 @@ function playFast(seed) {
       const ok = E.choicesOf(s, E.currentEvent(s)).filter((c) => c.ok);
       E.choose(s, ok[Math.floor(E.rand(s) * ok.length)].index);
     } else if (s.phase === 'summary') E.nextMonth(s);
+    else if (s.phase === 'duel') E.duelPlay(s, 0);
   }
   assert.strictEqual(s.phase, 'ending');
   return { s, played };
@@ -649,8 +664,129 @@ test('v3 存檔可以升級到 v4（加上快轉與特質欄位）', () => {
   delete s.ff; delete s.key; delete s.trait;
   s.v = 3;
   const up = S.importCode(S.exportCode(s));
-  assert.strictEqual(up.v, 4);
+  assert.strictEqual(up.v, S.VERSION);
   assert.strictEqual(up.ff.policy, 'steady');
   assert.strictEqual(up.key, true);
   assert.strictEqual(up.trait, null);
+});
+
+/* ───── 嘴砲對決 ───── */
+
+/* 把狀態帶到某個事件（預設假釋審查會），並選第 idx 個選項 */
+function atEvent(id, idx, setup) {
+  const s = stateAt(30, 2);
+  if (setup) setup(s);
+  s.pending = [id, 'quiet'];
+  s.evIndex = 0;
+  s.evStage = 'pre';
+  s.phase = 'events';
+  if (idx != null) E.choose(s, idx);
+  return s;
+}
+function cardIndex(s, id) {
+  if (s.duel.hand.indexOf(id) < 0) s.duel.hand[0] = id;
+  return s.duel.hand.indexOf(id);
+}
+
+test('對決：牌的力量看數值、牌組看數值組成', () => {
+  const s = E.newState(5);
+  s.stats.mouth = 20;
+  const weak = E.cardPower(s, 'trash');
+  s.stats.mouth = 90;
+  assert.ok(E.cardPower(s, 'trash') > weak);
+  s.stats.fans = 10;
+  assert.ok(E.buildDeck(s).indexOf('champ') < 0, '粉絲太少沒有冠軍光環');
+  s.stats.fans = 80;
+  assert.strictEqual(E.buildDeck(s).filter((x) => x === 'champ').length, 2);
+  assert.ok(E.buildDeck(s).indexOf('deflect') >= 0);
+});
+
+test('對決：打中弱點加倍、打錯反效果、對主管耍賤加違規機率', () => {
+  const s = atEvent('parole_hearing', 0, (x) => { x.parole.lastRate = 50; });
+  assert.strictEqual(s.phase, 'duel');
+  assert.strictEqual(s.duel.hand.length, E.CFG.DUEL_HAND);
+  const d = s.duel;
+  d.stance = 'doubt';
+  const hp0 = d.hp, pw = E.cardPower(s, 'sorry');
+  let r = E.duelPlay(s, cardIndex(s, 'sorry'));
+  assert.strictEqual(r.mul, 2);
+  assert.strictEqual(hp0 - d.hp, Math.round(pw * 2));
+  assert.strictEqual(r.label, '超有效！');
+  d.stance = 'doubt';
+  const cool0 = d.cool;
+  r = E.duelPlay(s, cardIndex(s, 'trash'));
+  assert.strictEqual(r.label, '反效果！');
+  assert.strictEqual(r.dmg, 0);
+  assert.strictEqual(cool0 - d.cool, E.CFG.DUEL_BACKFIRE + r.atk);
+  d.stance = 'rule';
+  const risk0 = s.m.risk;
+  r = E.duelPlay(s, cardIndex(s, 'trash'));
+  assert.strictEqual(s.m.risk - risk0, 4);
+  d.stance = 'cold';
+  r = E.duelPlay(s, cardIndex(s, 'deflect'));
+  assert.strictEqual(r.atk, 0);
+  assert.ok(r.blocked);
+  assert.notStrictEqual(d.stance, 'cold', '轉移話題後對方換態度');
+});
+
+test('假釋審查會：對決贏了就假釋通過，下一個事件是通過公文', () => {
+  const s = atEvent('parole_hearing', 0, (x) => { x.parole.lastRate = 50; });
+  s.duel.hp = 1;
+  s.duel.stance = 'cold';
+  const r = E.duelPlay(s, cardIndex(s, 'logic'));
+  assert.ok(r.done && r.win);
+  assert.strictEqual(s.parole.passed, true);
+  assert.strictEqual(s.flags.boss_win, true);
+  assert.strictEqual(s.phase, 'events');
+  assert.strictEqual(E.currentEvent(s).id, 'parole_pass');
+});
+
+test('假釋審查會：對決輸了就駁回；回合用完也算輸', () => {
+  const s = atEvent('parole_hearing', 0, (x) => { x.parole.lastRate = 50; });
+  s.duel.cool = 1;
+  s.duel.stance = 'cold';
+  let r = E.duelPlay(s, cardIndex(s, 'logic'));
+  assert.ok(r.done && !r.win && r.why === 'cool');
+  assert.strictEqual(s.parole.passed, false);
+  assert.strictEqual(E.currentEvent(s).id, 'parole_fail');
+  const t = atEvent('parole_hearing', 0, (x) => { x.parole.lastRate = 50; });
+  t.duel.round = t.duel.rounds;
+  t.duel.cool = 999;
+  t.duel.hp = 999;
+  r = E.duelPlay(t, 0);
+  assert.ok(r.done && !r.win && r.why === 'time');
+});
+
+test('魔王：通過率越高氣勢越低；氣勢剩一半會翻違規紀錄（攻擊變強）', () => {
+  const lo = atEvent('parole_hearing', 0, (x) => { x.parole.lastRate = 20; });
+  const hi = atEvent('parole_hearing', 0, (x) => { x.parole.lastRate = 80; });
+  assert.ok(hi.duel.hpMax < lo.duel.hpMax);
+  const atk0 = E.duelAtk(hi, hi.duel);
+  hi.duel.hp = Math.floor(hi.duel.hpMax / 2) + 1;
+  hi.duel.cool = 999;
+  hi.duel.stance = 'cold';
+  const r = E.duelPlay(hi, cardIndex(hi, 'logic'));
+  assert.ok(r.rage);
+  assert.strictEqual(E.duelAtk(hi, hi.duel), atk0 + D.duelOpponents.board.rage.atk);
+});
+
+test('外役監面談：對決贏了直接移到外役監', () => {
+  const s = atEvent('tr_farm_hearing', 0, (x) => { x.tr.lastRate = 60; });
+  s.duel.hp = 1;
+  s.duel.stance = 'rule';
+  const r = E.duelPlay(s, cardIndex(s, 'logic'));
+  assert.ok(r.win);
+  assert.strictEqual(s.prison, 'farm');
+  assert.strictEqual(E.currentEvent(s).id, 'tr_to_farm');
+});
+
+test('對決中存檔、讀檔可以接著打', () => {
+  const s = atEvent('parole_hearing', 0, (x) => { x.parole.lastRate = 50; });
+  E.duelPlay(s, 0);
+  const up = S.importCode(S.exportCode(s));
+  assert.strictEqual(up.phase, 'duel');
+  assert.deepStrictEqual(up.duel.hand, s.duel.hand);
+  let g = 0;
+  while (up.phase === 'duel' && g++ < 20) E.duelPlay(up, 0);
+  assert.notStrictEqual(up.phase, 'duel');
 });

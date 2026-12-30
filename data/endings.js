@@ -28,6 +28,9 @@
     { id: 'scandal', name: '翻車現場', desc: '出獄後直播翻車。' },
     { id: 'all_mates', name: '舍房之友', desc: '六位室友好感都達到 60。' },
     { id: 'farm', name: '下田囉', desc: '入選外役監。' },
-    { id: 'tour', name: '監所巡迴演出', desc: '被移監 3 次以上。' }
+    { id: 'tour', name: '監所巡迴演出', desc: '被移監 3 次以上。' },
+    { id: 'duel_win', name: '嘴還在', desc: '第一次贏得嘴砲對決。' },
+    { id: 'duel10', name: '口舌之王', desc: '一局裡贏 10 場嘴砲對決。' },
+    { id: 'boss', name: '親口說服委員會', desc: '在假釋審查會上用對決贏得假釋。' }
   ];
 })(typeof window !== 'undefined' ? window : globalThis);
