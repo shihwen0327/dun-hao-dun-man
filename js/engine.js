@@ -59,6 +59,18 @@
     HEAT_DECAY: 6, // 風聲每月自然消退
     RAID_MIN: 25, // 風聲到多少開始可能被搜房
     RAID_KEEP: 3, // 被搜房後最多留幾包泡麵（多的沒收）
+    // 舍房派系
+    FEUD_MIN: 60, // 火藥味到多少爆發衝突
+    TENSION_GAIN: 5, // 火藥味每月至少 +5（再隨機 +0～5）
+    FAC_SIDE_POWER: 15, // 選邊後，那派勢力 +15
+    FAC_PUSH: 3, // 你站的那邊每月多推 3
+    FAC_DRIFT: 10, // 勢力每月隨機飄 ±10
+    FAC_REVERT: 0.08, // 領先的那派每月被追回 8%
+    FAC_TREND: 12, // 暗中的「氣勢」每月推勢力最多 12
+    FAC_TREND_FLIP: 15, // 氣勢每月有 15% 機率重新洗牌（風水輪流轉）
+    FAC_DOMINANT: 20, // 勢力差多少算占上風
+    FAC_PROTECT: 4, // 有人罩：每月違規機率 −4%
+    FAC_EVENT_CHANCE: 25, // 有人罩／被排擠事件每月機率
     KEY_EVENTS_EXTRA: 30, // 關鍵月份多一個事件的機率（%）：事件集中在親手玩的月份
     CHAPTERS: [
       { id: 1, name: '新收適應', from: 1, to: 6 },
@@ -116,7 +128,7 @@
       if (c.mate) mates[id] = { aff: c.startAff || 30, arc: 0 };
     });
     var s = {
-      v: 6,
+      v: 7,
       seed: seed,
       rng: seed,
       month: 1,
@@ -151,7 +163,7 @@
       report: null,
       parole: { tries: 0, at: null, next: CFG.PAROLE_MONTH, passed: false },
       reducedDays: 0,
-      counts: { letters: 0, streams: 0, jobs: 0, duels: 0, duelWins: 0, deals: 0 },
+      counts: { letters: 0, streams: 0, jobs: 0, duels: 0, duelWins: 0, deals: 0, sides: 0, mediates: 0 },
       letterMonths: [],
       out: null,
       ending: null,
@@ -163,7 +175,8 @@
       duel: null,
       heat: 0,
       debt: null,
-      buffs: {}
+      buffs: {},
+      fac: {}
     };
     applyTrait(s, opts.trait);
     startMonth(s);
@@ -224,6 +237,15 @@
   function checkReq(s, req) {
     if (!req) return { ok: true };
     if (req.workshop && workshopOf(s) !== req.workshop) return { ok: false, reason: '工場不符' };
+    if (req.facSide) {
+      var fo = facOf(s), want = req.facSide;
+      var have = !fo ? null : fo.side || 'none';
+      if (!have || (want === 'any' ? have === 'none' : have !== want)) return { ok: false, reason: '派系立場不符' };
+    }
+    if (req.facRival != null) {
+      var rl = facLeader(s, facRivalKey(s));
+      if (!rl || !s.mates[rl] || s.mates[rl].aff < req.facRival) return { ok: false, reason: '跟對面帶頭的不夠熟（好感要 ' + req.facRival + '）' };
+    }
     if (req.debtPay && (!s.debt || (s.items.noodle || 0) < s.debt.amt)) return { ok: false, reason: '泡麵不夠還（欠 ' + (s.debt ? s.debt.amt : 0) + ' 包）' };
     if (req.prison && [].concat(req.prison).indexOf(s.prison || 'main') < 0) return { ok: false, reason: '不在這間監所' };
     if (req.flag && !s.flags[req.flag]) return { ok: false, reason: '條件未達成' };
@@ -483,6 +505,114 @@
     });
   }
 
+  /* ───── 舍房派系 ───── */
+  function factionsOf(s) { return (!s.out && D.factions && D.factions[s.prison || 'main']) || null; }
+  /* 這間監所的派系狀態（第一次來才建立） */
+  function facOf(s) {
+    if (!factionsOf(s)) return null;
+    s.fac = s.fac || {};
+    var p = s.prison || 'main';
+    if (!s.fac[p]) s.fac[p] = { side: null, power: 0, tension: 20 };
+    return s.fac[p];
+  }
+  function facDef(s, key) { var fs = factionsOf(s); return fs && key ? fs[key === 'a' ? 0 : 1] : null; }
+  function facLeader(s, key) { var f = facDef(s, key); return f ? f.leader : null; }
+  function facRivalKey(s) { var f = facOf(s); return f && f.side ? (f.side === 'a' ? 'b' : 'a') : null; }
+  function facMemberOf(s, mate) {
+    var fs = factionsOf(s);
+    if (!fs) return null;
+    if (fs[0].members.indexOf(mate) >= 0) return 'a';
+    if (fs[1].members.indexOf(mate) >= 0) return 'b';
+    return null;
+  }
+  /* 目前處境：neutral 中立／even 拉鋸／protected 有人罩／shunned 被排擠；沒派系回 null */
+  function facStatus(s) {
+    var f = facOf(s);
+    if (!f) return null;
+    var dom = f.power >= CFG.FAC_DOMINANT ? 'a' : f.power <= -CFG.FAC_DOMINANT ? 'b' : null;
+    var st = !f.side ? 'neutral' : !dom ? 'even' : dom === f.side ? 'protected' : 'shunned';
+    return { side: f.side, dominant: dom, standing: st, power: f.power, tension: f.tension };
+  }
+  function facAff(s, key, v, d) {
+    var fd = facDef(s, key);
+    if (!fd) return;
+    fd.members.forEach(function (m) {
+      if (!s.mates[m]) return;
+      var dv = v + (m === fd.leader ? (v > 0 ? 2 : -4) : 0);
+      var b = s.mates[m].aff;
+      s.mates[m].aff = clamp(b + dv, 0, 100);
+      d.aff = d.aff || {};
+      add(d.aff, m, s.mates[m].aff - b);
+    });
+  }
+  /* 衝突的結果：a／b 選邊、none 不表態、mediateWin／mediateLose 調停、peace 跟對面談和 */
+  function facResolve(s, kind) {
+    var f = facOf(s), d = {};
+    if (!f) return d;
+    if (kind === 'a' || kind === 'b') {
+      var other = kind === 'a' ? 'b' : 'a';
+      var turncoat = f.side && f.side !== kind;
+      facAff(s, kind, 8, d);
+      facAff(s, other, turncoat ? -16 : -8, d);
+      f.side = kind;
+      f.power = clamp(f.power + (kind === 'a' ? 1 : -1) * CFG.FAC_SIDE_POWER, -100, 100);
+      f.tension = 0;
+      s.counts.sides = (s.counts.sides || 0) + 1;
+      if (turncoat) s.flags.turncoat = true;
+      addLog(s, (turncoat ? '倒戈，' : '') + '站到了' + facDef(s, kind).name + '這邊。');
+    } else if (kind === 'none') {
+      facAff(s, 'a', -3, d);
+      facAff(s, 'b', -3, d);
+      f.power = clamp(f.power + Math.round((rand(s) - 0.5) * 20), -100, 100);
+      f.tension = 0;
+    } else if (kind === 'mediateWin') {
+      facAff(s, 'a', 5, d);
+      facAff(s, 'b', 5, d);
+      f.power = Math.round(f.power / 2);
+      f.tension = 0;
+      s.counts.mediates = (s.counts.mediates || 0) + 1;
+    } else if (kind === 'mediateLose') {
+      facAff(s, 'a', -4, d);
+      facAff(s, 'b', -4, d);
+      f.tension = 0;
+    } else if (kind === 'peace') {
+      facAff(s, facRivalKey(s), 6, d);
+      f.power = Math.round(f.power * 2 / 3);
+      f.tension = Math.max(0, f.tension - 20);
+    }
+    return d;
+  }
+  /* 月底：火藥味累積、勢力消長、有人罩／被排擠的效果 */
+  function facMonth(s, rep) {
+    var f = facOf(s);
+    if (!f) return;
+    f.tension = Math.min(100, f.tension + CFG.TENSION_GAIN + Math.floor(rand(s) * 6));
+    var push = f.side ? (f.side === 'a' ? CFG.FAC_PUSH : -CFG.FAC_PUSH) : 0;
+    if (f.trend == null || rand(s) * 100 < CFG.FAC_TREND_FLIP) f.trend = [-1, -0.5, 0.5, 1][Math.floor(rand(s) * 4)];
+    f.power = clamp(Math.round(f.power * (1 - CFG.FAC_REVERT) + f.trend * CFG.FAC_TREND) + push + Math.round((rand(s) - 0.5) * 2 * CFG.FAC_DRIFT), -100, 100);
+    var st = facStatus(s);
+    rep.fac = { standing: st.standing, tension: f.tension, side: f.side };
+    if (st.standing === 'protected') rep.facFx = applyFx(s, { mood: 3 }, {});
+    else if (st.standing === 'shunned') rep.facFx = applyFx(s, { mood: -4, social: -2 }, {});
+    if (st.standing === 'protected' && Math.abs(f.power) >= 80) s.flags.kingmaker = true;
+  }
+  function factionPre(s) {
+    var out = [], f = facOf(s);
+    if (!f || s.parole.passed) return out;
+    var p = s.prison || 'main';
+    if (f.tension >= CFG.FEUD_MIN) {
+      var list = D.events.filter(function (ev) { return ev.feud === p; });
+      var fresh = list.filter(function (ev) { return s.seen[ev.id] == null || s.month - s.seen[ev.id] > 8; });
+      var pool = fresh.length ? fresh : list;
+      if (pool.length) out.push(pool[Math.floor(rand(s) * pool.length)].id);
+      return out;
+    }
+    var st = facStatus(s).standing;
+    var id = st === 'protected' ? 'fac_backup' : st === 'shunned' ? 'fac_shunned' : null;
+    if (id && findEvent(id) && (s.seen[id] == null || s.month - s.seen[id] > 3) && rand(s) * 100 < CFG.FAC_EVENT_CHANCE) out.push(id);
+    return out;
+  }
+
   /* ───── 黑市 ───── */
   function brokerOf(s) { var p = prisonOf(s); return (p && p.broker) || null; }
   function brokerHere(s) { var b = brokerOf(s); return !!b && talkTargets(s).indexOf(b) >= 0; }
@@ -495,9 +625,11 @@
   /* 事件頭像：whoBroker 的事件顯示債主／中間人 */
   function eventWho(s, ev) {
     if (ev && ev.whoBroker) return (s.debt && s.debt.from) || brokerOf(s) || ev.who;
+    if (ev && ev.whoFac) return facLeader(s, ev.whoFac === 'own' ? facOf(s).side : facRivalKey(s)) || ev.who;
     return ev ? ev.who : 'sys';
   }
   function duelWho(s, o) {
+    if (o.who === '@feud') { var f = facOf(s); return facLeader(s, f && f.power < 0 ? 'b' : 'a') || 'sys'; }
     if (o.who !== '@broker') return o.who;
     return (s.debt && s.debt.from) || brokerOf(s) || 'roach';
   }
@@ -619,6 +751,8 @@
       var rel = (D.relations || {})[act.target] || {};
       (rel.allies || []).forEach(function (m) { if (s.mates[m]) fx.aff[m] = (fx.aff[m] || 0) + CFG.REL_ALLY; });
       (rel.enemies || []).forEach(function (m) { if (s.mates[m]) fx.aff[m] = (fx.aff[m] || 0) + CFG.REL_ENEMY; });
+      // 你站的派系被壓著打時，對面的人對你有戒心
+      if (facStatus(s) && facStatus(s).standing === 'shunned' && facMemberOf(s, act.target) === facRivalKey(s)) fx.aff[act.target] -= 2;
     }
     applyPerf(act, fx);
     return fx;
@@ -822,7 +956,13 @@
       .replace(/\{farmRate\}/g, s.tr ? farmRate(s) : '').replace(/\{farmLast\}/g, s.tr ? s.tr.lastRate : '')
       .replace(/\{prison\}/g, p ? p.name : '')
       .replace(/\{broker\}/g, (s.debt && D.characters[s.debt.from] ? D.characters[s.debt.from].name : (brokerOf(s) ? D.characters[brokerOf(s)].name : '中間人')))
-      .replace(/\{debt\}/g, s.debt ? s.debt.amt : 0);
+      .replace(/\{debt\}/g, s.debt ? s.debt.amt : 0)
+      .replace(/\{(facA|facB|leaderA|leaderB|mySide|rival)\}/g, function (all, k) {
+        var key = k === 'facA' || k === 'leaderA' ? 'a' : k === 'facB' || k === 'leaderB' ? 'b' : k === 'mySide' ? (facOf(s) && facOf(s).side) : facRivalKey(s);
+        var fd = facDef(s, key);
+        if (!fd) return k === 'mySide' ? '你這邊' : '對面';
+        return k.indexOf('leader') === 0 ? D.characters[fd.leader].name : fd.name;
+      });
   }
 
   /* 回傳選項清單（含是否可選、原因），hide 的不符合選項不回傳 */
@@ -876,6 +1016,8 @@
     } else if (c.transfer === 'farm_roll') {
       farmDecide(s, rand(s) * 100 < (s.tr.lastRate != null ? s.tr.lastRate : farmRate(s)));
     }
+    if (c.side) deltas = mergeDeltas(deltas, facResolve(s, c.side));
+    if (c.facPeace) deltas = mergeDeltas(deltas, facResolve(s, 'peace'));
     if (c.raid) deltas = mergeDeltas(deltas, raidResolve(s, c.raid));
     if (c.debt) deltas = mergeDeltas(deltas, debtResolve(s, c.debt));
     if (c.parole === 'roll') paroleDecide(s, rand(s) * 100 < (s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)));
@@ -992,6 +1134,7 @@
     if (!o) throw new Error('沒有這個對手：' + oppId);
     var hp = duelHp(s, o), cool = Math.round(CFG.DUEL_COOL + s.stats.mood * CFG.DUEL_COOL_PER_MOOD);
     if (s.buffs && s.buffs.intel) { cool += 15; s.buffs.intel = false; } // 黑市買的內線消息
+    if (o.who === '@feud') cool += traitMod(s, 'feudCool'); // 和事佬特質
     var d = { opp: oppId, hp: hp, hpMax: hp, cool: cool, coolMax: cool, round: 1, rounds: o.rounds || 6,
       deck: shuffle(s, buildDeck(s)), discard: [], hand: [], stance: null, block: false, rage: false, ctx: ctx, last: null };
     for (var i = 0; i < CFG.DUEL_HAND; i++) drawCard(s, d);
@@ -1055,6 +1198,7 @@
     if (win) s.counts.duelWins = (s.counts.duelWins || 0) + 1;
     if (c.duel.special === 'parole') { if (win) s.flags.boss_win = true; paroleDecide(s, win); }
     if (c.duel.special === 'farm') farmDecide(s, win);
+    if (c.duel.special === 'feud') deltas = mergeDeltas(deltas, facResolve(s, win ? 'mediateWin' : 'mediateLose'));
     if (c.duel.special === 'raid') deltas = mergeDeltas(deltas, raidResolve(s, win ? 'duelWin' : 'duelLose'));
     if (c.duel.special === 'debt') deltas = mergeDeltas(deltas, debtResolve(s, win ? 'duelWin' : 'duelLose'));
     addLog(s, '嘴砲對決' + (win ? '勝利' : '落敗') + '：' + o.name);
@@ -1082,7 +1226,7 @@
   function violationChance(s) {
     var p = prisonOf(s);
     var mul = (p && !s.out && p.riskMul) || 1; // 外役監靠信任，沒什麼機會犯規
-    return clamp((CFG.RISK_BASE + traitMod(s, 'risk') + (s.out ? 0 : (s.heat || 0) * CFG.HEAT_RISK) + s.stats.mouth * CFG.RISK_PER_MOUTH + s.m.talks * CFG.RISK_PER_TALK + s.m.risk) * mul, 0, CFG.RISK_MAX);
+    return clamp((CFG.RISK_BASE + traitMod(s, 'risk') + (s.out ? 0 : (s.heat || 0) * CFG.HEAT_RISK) + (facStatus(s) && facStatus(s).standing === 'protected' ? -CFG.FAC_PROTECT : 0) + s.stats.mouth * CFG.RISK_PER_MOUTH + s.m.talks * CFG.RISK_PER_TALK + s.m.risk) * mul, 0, CFG.RISK_MAX);
   }
 
   function endMonth(s) {
@@ -1101,6 +1245,7 @@
 
     // 風聲慢慢消退
     if (s.heat) { rep.heatBefore = s.heat; s.heat = Math.max(0, s.heat - CFG.HEAT_DECAY); }
+    facMonth(s, rep);
 
     // 2. 累進處遇成績
     var sc = monthScores(s);
@@ -1238,6 +1383,7 @@
     }
     if (!s.parole.passed) out = out.concat(transferPre(s));
     out = out.concat(marketPre(s));
+    out = out.concat(factionPre(s));
     return out;
   }
 
@@ -1380,6 +1526,8 @@
     if (s.flags.boss_win) unlock('boss');
     if ((s.items.noodle || 0) >= 20) unlock('tycoon');
     if (s.flags.raided) unlock('raided');
+    if ((s.counts.mediates || 0) >= 2) unlock('peacemaker');
+    if (s.flags.kingmaker) unlock('kingmaker');
     if (s.tr && s.tr.history.length >= 3) unlock('tour');
     if (s.stats.mouth >= 100) unlock('mouth100');
     if (s.grade <= 3) unlock('grade3');
@@ -1444,6 +1592,7 @@
     monthScores: monthScores, violationChance: violationChance, workAvg: workAvg,
     findEvent: findEvent,
     traitOf: traitOf, traitUnlocked: traitUnlocked, offerTraits: offerTraits,
+    factionsOf: factionsOf, facOf: facOf, facStatus: facStatus, facMemberOf: facMemberOf, facDef: facDef,
     brokerOf: brokerOf, brokerHere: brokerHere, eventWho: eventWho, duelWho: duelWho, findOffer: findOffer, marketOffers: marketOffers,
     startDuel: startDuel, duelPlay: duelPlay, cardPower: cardPower, buildDeck: buildDeck, duelAtk: duelAtk,
     decideKey: decideKey, setPolicy: setPolicy, policyAction: policyAction, fastForward: fastForward

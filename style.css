@@ -260,3 +260,17 @@ textarea { width: 100%; margin-top: 8px; background: #11131a; color: var(--text)
 .modal h3 { font-size: .9rem; margin: 10px 0 4px; color: var(--accent); }
 .choice.pick .chips { margin: 3px 0 0; }
 .choice:disabled { opacity: .55; }
+
+/* 舍房派系 */
+.tag-btn { font: inherit; color: inherit; cursor: pointer; }
+.tag.good { border-color: var(--good); color: var(--good); }
+.fac-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.fac-col { background: var(--panel2); border: 2px solid transparent; border-radius: var(--radius); padding: 6px; font-size: .85rem; }
+.fac-col.mine { border-color: var(--accent); }
+.fac-col > small { display: block; color: var(--muted); font-size: .75rem; margin-top: 4px; }
+.fac-mem { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.fac-mem small { display: block; color: var(--muted); font-size: .72rem; }
+.fac-power { position: relative; height: 12px; border-radius: 6px; background: #6fb6ff; overflow: hidden; margin: 4px 0 2px; }
+.fac-power .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); }
+.fac-power i { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; }
+.fac-power-lbl { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); margin-bottom: 6px; }

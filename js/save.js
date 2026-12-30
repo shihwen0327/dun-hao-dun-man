@@ -7,7 +7,7 @@
  */
 (function (G) {
   'use strict';
-  var VERSION = 6;
+  var VERSION = 7;
   var PREFIX = 'dhdm_';
   var CODE_HEAD = 'DHDM';
 
@@ -92,6 +92,14 @@
       st.buffs = st.buffs || {};
       st.counts = st.counts || {};
       st.counts.deals = st.counts.deals || 0;
+      return st;
+    },
+    // v6 → v7：加上舍房派系
+    6: function (st) {
+      st.fac = st.fac || {};
+      st.counts = st.counts || {};
+      st.counts.sides = st.counts.sides || 0;
+      st.counts.mediates = st.counts.mediates || 0;
       return st;
     }
   };

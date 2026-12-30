@@ -19,7 +19,7 @@
  *   hp      氣勢；hpFrom: 'parole' / 'farm' 會依通過率調整：氣勢＝hp − 通過率 × hpPer（通過率越高越好打）
  *   atk     每回合打掉你多少冷靜
  *   rounds  最多幾回合
- *   who     頭像角色；'@broker'＝目前的中間人（討債時是債主）
+ *   who     頭像角色；'@broker'＝目前的中間人（討債時是債主）；'@feud'＝占上風那派帶頭的
  *   stances 態度出現的權重
  *   rage    氣勢剩一半以下時：atk 加多少、說什麼（魔王第二階段）
  */
@@ -81,6 +81,8 @@
       intro: '直播連線另一頭，一個頭貼是黑底白字「呵」的帳號開麥了：「坐過牢的也能開台喔？」' },
     collector: { who: '@broker', name: '中間人', hp: 56, atk: 8, rounds: 6, stances: { gossip: 2, mock: 2, cold: 1, rule: 1 },
       intro: '他把帳本攤開，一頁一頁寫的都是泡麵：「來，我聽你講。」' },
+    mediate: { who: '@feud', name: '吵架的兩派', hp: 60, atk: 9, rounds: 6, stances: { angry: 3, mock: 2, doubt: 1, gossip: 1 },
+      intro: '兩邊的人都瞪著你：「你最好講得有道理。」' },
     farmboard: { who: 'board', name: '遴選委員', hpFrom: 'farm', hp: 135, atk: 9, rounds: 6, stances: { rule: 3, doubt: 2, gossip: 1 },
       intro: '外役監遴選面談。委員翻著你的資料：「說說看，為什麼我們該讓你去外役監？」' },
     board: { who: 'board', name: '假釋審查委員會', hpFrom: 'parole', hp: 175, hpPer: 0.8, atk: 10, rounds: 8, boss: true,

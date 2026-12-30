@@ -255,6 +255,13 @@
       tag4 += '<span class="tag">🍜 ' + (s.items.noodle || 0) + '</span>';
       if (s.heat) tag4 += '<span class="tag ' + (s.heat >= E.CFG.RAID_MIN ? 'warn' : '') + '">👂 風聲 ' + s.heat + '</span>';
       if (s.debt) tag4 += '<span class="tag warn">💸 欠' + s.debt.amt + '包・' + s.debt.due + '月底前</span>';
+      var fst = E.facStatus(s);
+      if (fst) {
+        var fd = fst.side ? E.facDef(s, fst.side) : null;
+        var FST = { neutral: '中立', even: '拉鋸中', protected: '有人罩', shunned: '被排擠' };
+        tag4 += '<button class="tag tag-btn ' + (fst.standing === 'shunned' || fst.tension >= E.CFG.FEUD_MIN - 10 ? 'warn' : fst.standing === 'protected' ? 'good' : '') +
+          '" id="hud-fac">' + (fd ? fd.icon + ' ' + esc(fd.name) + '・' : '🚩 ') + FST[fst.standing] + '</button>';
+      }
     }
     var stats = E.CFG.STAT_KEYS.map(function (k) {
       var v = s.stats[k];
@@ -271,6 +278,37 @@
       '<span class="tag">💰 <b>' + s.money + '</b>元<i class="delta" data-delta="money"></i></span>' +
       '<span class="tag">📝 企劃 ' + s.plan + '<i class="delta" data-delta="plan"></i></span>' + tag4 + '</div>' +
       '<div id="stats">' + stats + '</div>';
+    if ($('hud-fac')) $('hud-fac').onclick = openFactions;
+  }
+
+  /* ───── 舍房派系 ───── */
+  function openFactions() {
+    var s = state, fs = E.factionsOf(s), st = E.facStatus(s);
+    if (!fs || !st) return;
+    var FST = {
+      neutral: '你還沒選邊。兩邊都不得罪，也沒人罩你。',
+      even: '你選了邊，但兩派勢均力敵，還看不出誰占上風。',
+      protected: '你這派占上風，有人罩你：每月違規機率 −' + E.CFG.FAC_PROTECT + '%、心情 +3。',
+      shunned: '你這派被壓著打，你被排擠了：每月心情 −4、人際 −2，跟對面的人打屁也比較難拉近關係。'
+    };
+    var col = function (f, key) {
+      var mine = st.side === key;
+      var mem = f.members.map(function (m) {
+        return '<div class="fac-mem">' + face(m, 36) + '<span>' + esc(D.characters[m].name) + (m === f.leader ? ' 👑' : '') +
+          '<small>好感 ' + (s.mates[m] ? s.mates[m].aff : 0) + '</small></span></div>';
+      }).join('');
+      return '<div class="fac-col' + (mine ? ' mine' : '') + '"><b>' + f.icon + ' ' + esc(f.name) + (mine ? '（你這派）' : '') + '</b>' + mem +
+        '<small>' + esc(f.perk) + '</small></div>';
+    };
+    var pa = Math.round((st.power + 100) / 2); // 0～100，a 派占的比例
+    openModal('<h2>🚩 舍房勢力・' + esc(E.prisonOf(s).short) + '</h2>' +
+      '<div class="fac-cols">' + col(fs[0], 'a') + col(fs[1], 'b') + '</div>' +
+      '<p class="sub">勢力（' + (st.dominant ? esc(E.facDef(s, st.dominant).name) + '占上風' : '拉鋸中') + '）</p>' +
+      '<div class="fac-power"><span class="fill" style="width:' + pa + '%"></span><i style="left:' + pa + '%"></i></div>' +
+      '<div class="fac-power-lbl"><span>' + fs[0].icon + ' ' + esc(fs[0].name) + '</span><span>' + esc(fs[1].name) + ' ' + fs[1].icon + '</span></div>' +
+      dbar('火藥味', st.tension, 100, 'hp') +
+      '<p class="' + (st.standing === 'shunned' ? 'bad' : st.standing === 'protected' ? 'good' : '') + '">' + FST[st.standing] + '</p>' +
+      '<p class="note">火藥味每月變濃，到 ' + E.CFG.FEUD_MIN + ' 會爆發衝突，你要選邊站、兩邊都不幫，或用嘴砲調停。你站的那邊每月會變強一點；但勢力也會自己消長，站對邊有人罩，站錯邊被排擠。移監後每間監所的派系重新算。</p>');
   }
 
   function renderSlots() {
@@ -752,6 +790,7 @@
       '<div class="score"><span>教化 ' + sc.edu + '/4</span><span>作業 ' + sc.work + '/4</span><span>操行 ' + sc.conduct + '/4</span><b>＝ ' + sc.total + ' 分</b></div>' +
       gradeLine + (r.reduced ? '<p class="good">⏳ 縮短刑期 ' + r.reduced + ' 天（累計 ' + state.reducedDays + ' 天，每 30 天少蹲一個月）</p>' : '') +
       (state.parole.passed ? '<p class="big good">🔓 假釋通過，下個月出獄！</p>' : '') +
+      facLine(r) +
       (r.transfer ? '<p class="big ' + (r.transfer === 'back' ? 'good' : 'bad') + '">📦 下個月移監：' + esc(E.REASON_NAME[r.transfer] || r.transfer) + '</p>' : '') +
       '<p class="sub">每月自然變化：</p>' + fmtDeltas(r.decay) +
       (r.sick ? '<p class="bad">🚑 撐不住了，下個月要進病舍（行動作廢）。</p>' : '') + ach +
@@ -762,6 +801,14 @@
       autosave();
     }
     bindNextMonth();
+  }
+
+  function facLine(r) {
+    if (!r.fac) return '';
+    var t = r.fac.tension >= E.CFG.FEUD_MIN ? '<p class="bad">🔥 舍房火藥味 ' + r.fac.tension + '，下個月要出事了。</p>' : '';
+    if (r.fac.standing === 'protected') return '<p class="good">🛡 你這派占上風，有人罩你。</p>' + fmtDeltas(r.facFx) + t;
+    if (r.fac.standing === 'shunned') return '<p class="bad">🥶 你這派被壓著打，你被排擠了。</p>' + fmtDeltas(r.facFx) + t;
+    return t;
   }
 
   /* 換月後：出獄或移監要換地圖 */
@@ -983,11 +1030,13 @@
   function openMenu() {
     openModal('<h2>選單</h2><div class="menu">' +
       (state && state.ff && !state.out ? '<button class="btn wide" id="m-pol">作息方針（快轉時用）</button>' : '') +
+      (state && E.facStatus(state) ? '<button class="btn wide" id="m-fac">舍房勢力</button>' : '') +
       '<button class="btn wide" id="m-gal">結局圖鑑與成就</button>' +
       '<button class="btn wide" id="m-help">怎麼玩</button>' +
       '<button class="btn wide" id="m-title">回標題畫面（已自動存檔）</button></div>' +
       (state && E.traitOf(state) ? '<p class="note">本局特質：' + esc(E.traitOf(state).name) + '｜' + esc(E.traitOf(state).desc) + '</p>' : ''), function () {
       if ($('m-pol')) $('m-pol').onclick = openPolicy;
+      if ($('m-fac')) $('m-fac').onclick = openFactions;
       $('m-gal').onclick = openGallery;
       $('m-help').onclick = openHelp;
       $('m-title').onclick = function () { autosave(); closeModal(); showTitle(); };
@@ -1003,6 +1052,7 @@
       '快轉：前 2 個月、有事要發生的月份（假釋、移監、病舍……）和隨機的幾個月是「關鍵月份」，要親手玩、會有事件。其他平淡的月份可以照「作息方針」一路快轉，也可以自己過。方針隨時可以在選單裡換。\n' +
       '嘴砲對決：有些事件可以選「對決」，用出牌的方式吵贏對方。每回合對手會擺出一種態度（火大、照規矩、冷淡、好奇、懷疑、嗆聲），看提示挑一張最有效的牌。牌的力量看你的數值：耍賤看嘴砲、講道理看教化、裝可憐看人際、冠軍光環看粉絲、搬靠山看最好的室友。假釋審查會是最終魔王，紀錄越好越好說服；也可以只交書面資料照通過率決定。\n' +
       '黑市：泡麵是牢裡的硬通貨（合作社買得到）。找這間監所的中間人（第九監所是蟑螂）可以私下交易：用泡麵買雜誌、滷蛋、讀書筆記、內線消息，接單賺泡麵，或借泡麵（到期要還，不還會被討債）。每筆交易用掉一個時段，也會讓「風聲」變大：風聲大違規機率變高，太大會被搜房。\n' +
+      '舍房派系：室友分成兩派（原監是老董的房長派、大隻的運動場派）。火藥味每月累積，爆發時要選邊站、兩邊都不幫，或用嘴砲調停。你這派占上風就有人罩（違規機率變低、心情好），被壓著打就會被排擠。點畫面上方的派系標籤可以看勢力。嚴管監所沒有派系。\n' +
       '開局特質：每局開始從 3 張特質挑 1 張。拿到特定結局或成就會解鎖更多特質。\n' +
       '移監：違規一年內 4 次會被移到嚴管監所；監所太擠可能被機動移到東部（會客變少）；二級以上又沒違規可以申請外役監（縮刑更快，但違規就退回）。\n' +
       '累進處遇從第四級往第一級升，三級以上每月會縮短幾天刑期（越乖越短）。刑期過半、二級以上就能提報假釋，駁回要等 4 個月再送。\n' +

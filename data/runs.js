@@ -10,6 +10,7 @@
  *             staminaDecay 體力每月自然流失加減
  *             visitMul    會客、回信事件出現倍率
  *             heatMul     私下交易增加的風聲倍率
+ *             feudCool    派系調停對決的冷靜加成
  *   unlock  解鎖條件（沒寫＝一開始就有）：
  *             { runs: n } 玩過 n 輪、{ ending: id } 拿過某結局、{ ach: id } 拿過某成就
  *
@@ -31,6 +32,7 @@
     { id: 'lowkey', name: '低調做人', desc: '嘴砲 −20，違規機率每月 −2%。', fx: { mouth: -20 }, mods: { risk: -2 }, unlock: { ach: 'parole_ok' } },
     { id: 'hothead', name: '火爆浪子', desc: '嘴砲 +15、體力 +10，違規機率每月 +3%。', fx: { mouth: 15, stamina: 10 }, mods: { risk: 3 }, unlock: { ach: 'first_viol' } },
     { id: 'merchant', name: '天生生意人', desc: '開局多 3 包泡麵，私下交易的風聲少三成。', fx: { noodle: 3 }, mods: { heatMul: 0.7 }, unlock: { ach: 'tycoon' } },
+    { id: 'mediator', name: '和事佬', desc: '調停派系衝突的對決，冷靜 +15。', mods: { feudCool: 15 }, unlock: { ach: 'peacemaker' } },
     { id: 'planner', name: '企劃魂', desc: '企劃 +20。腦中已經有出獄首播的開場白。', fx: { plan: 20 }, unlock: { ending: 'king' } }
   ];
 

@@ -15,6 +15,8 @@ const files = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1])
 files.forEach((f) => require(path.join(root, f)));
 const D = globalThis.GAME_DATA;
 const E = globalThis.Engine;
+// 調參用：SIM_CFG='{"FAC_DRIFT":20}' node tools/sim.js
+if (process.env.SIM_CFG) Object.assign(E.CFG, JSON.parse(process.env.SIM_CFG));
 
 const STRATS = {
   random: { policy: ['steady', 'social', 'health', 'comeback'] },
@@ -96,24 +98,30 @@ function play(seed, strat) {
     } else if (s.phase === 'events') {
       if (lastPlayed !== s.month) { played++; lastPlayed = s.month; }
       E.choose(s, pickChoice(s, E.currentEvent(s), strat));
-    } else if (s.phase === 'summary') E.nextMonth(s);
+    } else if (s.phase === 'summary') {
+      const f = s.report && s.report.fac;
+      if (f) { s._facM = (s._facM || 0) + 1; if (f.standing === 'protected') s._prot = (s._prot || 0) + 1; if (f.standing === 'shunned') s._shun = (s._shun || 0) + 1; }
+      E.nextMonth(s);
+    }
     else if (s.phase === 'duel') E.duelPlay(s, pickCard(s, strat));
   }
   return { s, played };
 }
 
 function run(strat, n) {
-  const ends = {}, sum = { out: 0, played: 0, sick: 0, tr: 0, parole: 0, events: 0, duels: 0, wins: 0, boss: 0, deals: 0, raids: 0, viol: 0 };
+  const ends = {}, sum = { out: 0, played: 0, sick: 0, tr: 0, parole: 0, events: 0, duels: 0, wins: 0, boss: 0, deals: 0, raids: 0, viol: 0, sides: 0, med: 0, prot: 0, shun: 0, facM: 0 };
   for (let i = 0; i < n; i++) {
     const { s, played } = play(1000 + i * 7919, strat);
     ends[s.ending] = (ends[s.ending] || 0) + 1;
     sum.out += s.out.from; sum.played += played; sum.sick += s.sickCount; sum.tr += s.tr.history.length;
     sum.events += Object.keys(s.seen).length;
     if (s.out.type === 'parole') sum.parole++;
+    sum.sides += s.counts.sides || 0; sum.med += s.counts.mediates || 0;
+    sum.prot += s._prot || 0; sum.shun += s._shun || 0; sum.facM += s._facM || 0;
     sum.deals += s.counts.deals || 0; sum.raids += s.flags.raided ? 1 : 0; sum.viol += s.violations;
     sum.duels += s.counts.duels || 0; sum.wins += s.counts.duelWins || 0; if (s.flags.boss_win) sum.boss++;
   }
-  return { strat, n, ends, avgOut: sum.out / n, avgPlayed: sum.played / n, avgSick: sum.sick / n, avgTr: sum.tr / n, parole: sum.parole / n, avgEvents: sum.events / n, duels: sum.duels / n, winPct: sum.duels ? sum.wins / sum.duels : 0, boss: sum.boss / n, deals: sum.deals / n, raids: sum.raids / n, viol: sum.viol / n };
+  return { strat, n, ends, avgOut: sum.out / n, avgPlayed: sum.played / n, avgSick: sum.sick / n, avgTr: sum.tr / n, parole: sum.parole / n, avgEvents: sum.events / n, duels: sum.duels / n, winPct: sum.duels ? sum.wins / sum.duels : 0, boss: sum.boss / n, deals: sum.deals / n, sides: sum.sides / n, med: sum.med / n, prot: sum.prot / Math.max(1, sum.facM), shun: sum.shun / Math.max(1, sum.facM), raids: sum.raids / n, viol: sum.viol / n };
 }
 
 const args = process.argv.slice(2);
@@ -126,7 +134,7 @@ strats.forEach((st) => {
   total += n;
   Object.keys(r.ends).forEach((k) => { all[k] = (all[k] || 0) + r.ends[k]; });
   const dist = Object.entries(r.ends).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + (v * 100 / n).toFixed(1) + '%').join('、');
-  console.log(`【${st}】${n} 輪｜出獄平均第 ${r.avgOut.toFixed(1)} 月｜假釋 ${(r.parole * 100).toFixed(0)}%｜親手玩 ${r.avgPlayed.toFixed(1)} 個月｜看過事件 ${r.avgEvents.toFixed(0)} 個｜病舍 ${r.avgSick.toFixed(2)} 次｜移監 ${r.avgTr.toFixed(2)} 次｜對決 ${r.duels.toFixed(1)} 場、勝率 ${(r.winPct * 100).toFixed(0)}%、對決贏得假釋 ${(r.boss * 100).toFixed(0)}%｜黑市交易 ${r.deals.toFixed(1)} 次、被搜房 ${(r.raids * 100).toFixed(0)}%、違規 ${r.viol.toFixed(1)} 次`);
+  console.log(`【${st}】${n} 輪｜出獄平均第 ${r.avgOut.toFixed(1)} 月｜假釋 ${(r.parole * 100).toFixed(0)}%｜親手玩 ${r.avgPlayed.toFixed(1)} 個月｜看過事件 ${r.avgEvents.toFixed(0)} 個｜病舍 ${r.avgSick.toFixed(2)} 次｜移監 ${r.avgTr.toFixed(2)} 次｜對決 ${r.duels.toFixed(1)} 場、勝率 ${(r.winPct * 100).toFixed(0)}%、對決贏得假釋 ${(r.boss * 100).toFixed(0)}%｜黑市交易 ${r.deals.toFixed(1)} 次、被搜房 ${(r.raids * 100).toFixed(0)}%、違規 ${r.viol.toFixed(1)} 次｜選邊 ${r.sides.toFixed(1)} 次、調停成功 ${r.med.toFixed(1)} 次、有人罩 ${(r.prot * 100).toFixed(0)}%／被排擠 ${(r.shun * 100).toFixed(0)}% 的月份`);
   console.log('  ' + dist);
 });
 if (strats.length > 1) {

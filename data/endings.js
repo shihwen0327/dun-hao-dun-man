@@ -33,6 +33,8 @@
     { id: 'duel10', name: '口舌之王', desc: '一局裡贏 10 場嘴砲對決。' },
     { id: 'boss', name: '親口說服委員會', desc: '在假釋審查會上用對決贏得假釋。' },
     { id: 'tycoon', name: '泡麵大亨', desc: '手上同時有 20 包泡麵。' },
-    { id: 'raided', name: '被抄了', desc: '風聲太大，被搜房。' }
+    { id: 'raided', name: '被抄了', desc: '風聲太大，被搜房。' },
+    { id: 'peacemaker', name: '舍房和事佬', desc: '用嘴砲調停派系衝突 2 次。' },
+    { id: 'kingmaker', name: '押對寶', desc: '你站的派系勢力壓倒性領先。' }
   ];
 })(typeof window !== 'undefined' ? window : globalThis);

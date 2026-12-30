@@ -6,8 +6,8 @@ const path = require('path');
 
 const root = path.join(__dirname, '..');
 const DATA = ['data/characters.js', 'data/items.js', 'data/events.js', 'data/events-mates.js', 'data/events-life.js',
-  'data/events-daily.js', 'data/events-out.js', 'data/events-transfer.js', 'data/events-prisons.js', 'data/events-duels.js', 'data/events-market.js', 'data/endings.js',
-  'data/map.js', 'data/outside.js', 'data/prisons.js', 'data/runs.js', 'data/duels.js', 'data/market.js'].filter((f) => require('fs').existsSync(path.join(root, f)));
+  'data/events-daily.js', 'data/events-out.js', 'data/events-transfer.js', 'data/events-prisons.js', 'data/events-duels.js', 'data/events-market.js', 'data/events-factions.js', 'data/endings.js',
+  'data/map.js', 'data/outside.js', 'data/prisons.js', 'data/runs.js', 'data/duels.js', 'data/market.js', 'data/factions.js'].filter((f) => require('fs').existsSync(path.join(root, f)));
 DATA.concat(['js/engine.js', 'js/save.js']).forEach((f) => require(path.join(root, f)));
 const D = globalThis.GAME_DATA;
 const E = globalThis.Engine;
@@ -659,7 +659,7 @@ test('開局特質：數值加減、整局修正、解鎖條件', () => {
   const start = E.offerTraits(fresh, () => 0, 99);
   assert.ok(start.length >= 3, '一開始至少 3 張');
   start.forEach((id) => assert.ok(!D.traits.find((t) => t.id === id).unlock));
-  const rich = { runs: 5, endings: ['office', 'king'], achievements: ['sick', 'scandal', 'parole_ok', 'first_viol', 'tycoon'] };
+  const rich = { runs: 5, endings: ['office', 'king'], achievements: ['sick', 'scandal', 'parole_ok', 'first_viol', 'tycoon', 'peacemaker'] };
   assert.strictEqual(E.offerTraits(rich, () => 0, 99).length, D.traits.length, '條件都達成就全部解鎖');
   assert.strictEqual(E.offerTraits(rich, Math.random).length, 3);
 });
@@ -907,4 +907,110 @@ test('v5 存檔可以升級到 v6（加上黑市欄位）', () => {
   assert.strictEqual(up.heat, 0);
   assert.strictEqual(up.debt, null);
   assert.deepStrictEqual(up.buffs, {});
+});
+
+/* ───── 舍房派系 ───── */
+
+test('派系：原監分兩派、嚴管沒有派系；移監後各監所分開算', () => {
+  const s = stateAt(10, 3);
+  assert.strictEqual(E.factionsOf(s).length, 2);
+  assert.strictEqual(E.facMemberOf(s, 'lao'), 'a');
+  assert.strictEqual(E.facMemberOf(s, 'kai'), 'b');
+  assert.strictEqual(E.facMemberOf(s, 'roach'), null, '蟑螂中立');
+  assert.strictEqual(E.facStatus(s).standing, 'neutral');
+  E.facOf(s).side = 'a';
+  s.prison = 'strict';
+  assert.strictEqual(E.facStatus(s), null);
+  s.prison = 'far';
+  assert.strictEqual(E.facOf(s).side, null, '新監所重新算');
+  // 每個有派系的監所，成員都要是那間的室友，而且至少有一個衝突事件
+  Object.keys(D.factions).forEach((p) => {
+    D.factions[p].forEach((f) => f.members.forEach((m) => assert.strictEqual(D.characters[m].prison || 'main', p, m)));
+    assert.ok(D.events.some((ev) => ev.feud === p), p + ' 沒有衝突事件');
+  });
+});
+
+test('派系：選邊站——自己那派好感上升、對面下降、勢力移動；倒戈扣更多', () => {
+  const s = atEvent('fac_tv', null, (x) => { x.mates.lao.aff = 40; x.mates.big.aff = 40; x.mates.kai.aff = 40; });
+  const txt = E.choicesOf(s, E.currentEvent(s)).map((c) => c.text).join('|');
+  assert.match(txt, /房長派/);
+  assert.match(txt, /運動場派/);
+  E.choose(s, 0);
+  assert.strictEqual(E.facOf(s).side, 'a');
+  assert.strictEqual(s.mates.lao.aff, 50, '帶頭的 +10');
+  assert.strictEqual(s.mates.big.aff, 28, '對面帶頭的 −12');
+  assert.strictEqual(s.mates.kai.aff, 32);
+  assert.strictEqual(E.facOf(s).power, E.CFG.FAC_SIDE_POWER);
+  assert.strictEqual(E.facOf(s).tension, 0);
+  // 倒戈
+  const t = atEvent('fac_tv', null, (x) => { x.fac = { main: { side: 'a', power: 0, tension: 70 } }; x.mates.lao.aff = 40; });
+  E.choose(t, 1);
+  assert.strictEqual(E.facOf(t).side, 'b');
+  assert.strictEqual(t.mates.lao.aff, 20, '倒戈：舊老大 −20');
+  assert.ok(t.flags.turncoat);
+});
+
+test('派系：有人罩降低違規機率、被排擠扣心情；對面的人打屁比較難加好感', () => {
+  const s = stateAt(10, 3);
+  s.phase = 'plan';
+  s.actions = [];
+  s.stats.mouth = 50;
+  const base = E.violationChance(s);
+  Object.assign(E.facOf(s), { side: 'a', power: 50 });
+  assert.strictEqual(E.facStatus(s).standing, 'protected');
+  assert.strictEqual(E.violationChance(s), base - E.CFG.FAC_PROTECT);
+  Object.assign(E.facOf(s), { side: 'b', power: 50 });
+  assert.strictEqual(E.facStatus(s).standing, 'shunned');
+  const fx = E.actionFx(s, { id: 'talk', target: 'lao' });
+  assert.strictEqual(fx.aff.lao, E.CFG.TALK_AFF - 2);
+  E.facOf(s).power = 90; // 保持被排擠
+  const mood = s.stats.mood;
+  E.skipRest(s);
+  while (s.phase === 'events') E.choose(s, E.choicesOf(s, E.currentEvent(s)).find((c) => c.ok && !c.duel).index);
+  assert.strictEqual(s.report.fac.standing, 'shunned');
+  assert.ok(s.report.facFx.mood < 0);
+  assert.ok(s.stats.mood < mood + 5);
+});
+
+test('派系：火藥味累積到門檻會爆發衝突；調停成功兩邊都加好感', () => {
+  const s = stateAt(10, 3);
+  E.facOf(s).tension = E.CFG.FEUD_MIN;
+  s.phase = 'summary';
+  E.nextMonth(s);
+  const feud = s.pending.find((id) => D.events.find((e) => e.id === id && e.feud === 'main'));
+  assert.ok(feud, '應該安排衝突事件：' + s.pending.join(','));
+  // 調停對決
+  const t = atEvent('fac_tv', 2, (x) => { x.mates.lao.aff = 40; x.mates.big.aff = 40; });
+  assert.strictEqual(t.phase, 'duel');
+  assert.strictEqual(E.duelWho(t, D.duelOpponents.mediate), 'lao');
+  t.duel.hp = 1;
+  t.duel.stance = 'doubt';
+  E.duelPlay(t, cardIndex(t, 'logic'));
+  assert.notStrictEqual(t.phase, 'duel');
+  assert.strictEqual(t.mates.lao.aff, 47);
+  assert.strictEqual(t.counts.mediates, 1);
+  // 和事佬特質：調停對決冷靜加成
+  const u = atEvent('fac_tv', 2, (x) => { x.trait = 'mediator'; });
+  const v = atEvent('fac_tv', 2);
+  assert.strictEqual(u.duel.coolMax, v.duel.coolMax + 15);
+});
+
+test('派系：被排擠時偶爾有事件；跟對面談和要夠熟', () => {
+  const s = atEvent('fac_shunned', null, (x) => { x.fac = { main: { side: 'a', power: -60, tension: 0 } }; x.mates.big.aff = 30; });
+  assert.strictEqual(E.eventWho(s, E.currentEvent(s)), 'big');
+  assert.match(E.textOf(s, E.currentEvent(s)), /運動場派/);
+  assert.strictEqual(E.choicesOf(s, E.currentEvent(s))[2].ok, false);
+  s.mates.big.aff = 60;
+  E.choose(s, 2);
+  assert.ok(s.mates.big.aff > 60);
+  assert.strictEqual(E.facOf(s).power, -40);
+});
+
+test('v6 存檔可以升級到 v7（加上派系欄位）', () => {
+  const s = E.newState(8);
+  delete s.fac; delete s.counts.sides; delete s.counts.mediates;
+  s.v = 6;
+  const up = S.importCode(S.exportCode(s));
+  assert.strictEqual(up.v, S.VERSION);
+  assert.deepStrictEqual(up.fac, {});
 });
