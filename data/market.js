@@ -86,12 +86,14 @@
     id: 'pay_victims', who: 'guard', chapter: [2, 3], month: [8, 999], weight: 9, repeat: true, cooldown: 5,
     req: { money: { gte: 300 } },
     title: '被害人求償',
-    text: '教誨師拿來一封信：當年那場「抽獎直播」，有粉絲到現在還在等那台根本不存在的顯示卡。\n「你的保管金有一些。要不要先還一點？審查委員會看犯後態度。」',
+    text: '教誨師拿來一份文件：當年那場「抽獎直播」，有人匯的錢，是他打工存的。\n「你的保管金有一些。要不要先還一點？不是為了誰原諒你——是你欠的。」',
     choices: [
-      { text: '先匯 300 元', fx: { money: -300, restitute: 300, fans: 1, edu: 1 },
+      { text: '先匯 300 元', fx: { money: -300, restitute: 300, edu: 1 },
         result: '匯款單上寫著「第一期」。\n你突然覺得，這比任何一次抽獎都像真的。' },
-      { text: '一口氣匯 1,000 元', req: { money: { gte: 1000 } }, fx: { money: -1000, restitute: 1000, fans: 3, edu: 2, mood: 2 },
-        result: '對方回了一封信，只有一行：「顯示卡不用了，你好好的就好。」\n你把信折好，收進棉被底下。' },
+      { text: '一口氣匯 1,000 元', req: { money: { gte: 1000 } }, fx: { money: -1000, restitute: 1000, edu: 2 },
+        result: '幾週後，教誨師轉來一行字：「收到。」\n沒有原諒，也沒有罵你。你知道，這本來就不是買得到的東西。' },
+      { text: '請教誨師問對方願不願意談', req: { stat: { edu: { gte: 30 } } }, hide: true, fx: { edu: 2, mood: -1 },
+        result: '教誨師說會透過地檢署的修復促進者去問。\n一個月後的答案是：「對方說不要。」\n你點點頭。這個「不要」，你也得收下。' },
       { text: '「等我出去紅了再說。」', fx: { mouth: 1, edu: -1 },
         result: '教誨師在你的資料上寫了一行字。\n你沒看到寫什麼，但你知道不是稱讚。' }
     ]

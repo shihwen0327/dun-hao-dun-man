@@ -1071,7 +1071,7 @@
     var nm = s.name || DEFAULT_NAME;
     // 室友叫的暱稱「椅哥」：自己取名就用名字最後一個字＋哥（小明 → 明哥）
     var nick = nm === DEFAULT_NAME ? '椅哥' : Array.from(nm).slice(-1)[0] + '哥';
-    return String(str || '').replace(/阿椅|\{name\}/g, function () { return nm; }).replace(/椅哥|\{nick\}/g, function () { return nick; }).replace(/\{paroleLast\}/g, s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)).replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s))
+    return String(str || '').replace(/阿椅|\{name\}|椅哥|\{nick\}/g, function (m) { return m === '阿椅' || m === '{name}' ? nm : nick; }).replace(/\{paroleLast\}/g, s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)).replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s))
       .replace(/\{farmRate\}/g, s.tr ? farmRate(s) : '').replace(/\{farmLast\}/g, s.tr ? s.tr.lastRate : '')
       .replace(/\{prison\}/g, p ? p.name : '')
       .replace(/\{broker\}/g, (s.debt && D.characters[s.debt.from] ? D.characters[s.debt.from].name : (brokerOf(s) ? D.characters[brokerOf(s)].name : '中間人')))
@@ -1528,6 +1528,7 @@
     r -= Math.max(0, s.stats.mouth - 60) * 0.5;
     if (s.flags.mom_good) r += 8;
     if (s.flags.parole_plan) r += 6;
+    if (s.flags.parole_momletter) r += 4; // 提報時附上媽媽的支持信
     if (s.flags.zhe_plan) r += 4; // 阿哲幫忙寫的更生計畫
     r += Math.min(CFG.RESTITUTE_MAX, Math.floor((s.restitution || 0) / CFG.RESTITUTE_PER)); // 賠償被害人（犯後態度）
     r += s.parole.tries * 5;

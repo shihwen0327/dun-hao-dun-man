@@ -7,7 +7,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const DATA = ['data/characters.js', 'data/items.js', 'data/events.js', 'data/events-mates.js', 'data/events-life.js',
   'data/events-daily.js', 'data/events-out.js', 'data/events-transfer.js', 'data/events-prisons.js', 'data/events-duels.js', 'data/events-market.js', 'data/events-factions.js', 'data/endings.js',
-  'data/map.js', 'data/outside.js', 'data/prisons.js', 'data/runs.js', 'data/duels.js', 'data/market.js', 'data/factions.js', 'data/stealth.js'].filter((f) => require('fs').existsSync(path.join(root, f)));
+  'data/map.js', 'data/outside.js', 'data/prisons.js', 'data/runs.js', 'data/duels.js', 'data/market.js', 'data/factions.js', 'data/stealth.js', 'data/events-real.js', 'data/glossary.js'].filter((f) => require('fs').existsSync(path.join(root, f)));
 DATA.concat(['js/engine.js', 'js/save.js']).forEach((f) => require(path.join(root, f)));
 const D = globalThis.GAME_DATA;
 const E = globalThis.Engine;

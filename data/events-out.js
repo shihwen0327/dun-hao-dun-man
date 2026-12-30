@@ -62,8 +62,10 @@
     choices: [
       { text: '接受，回去檢討哪裡不夠', fx: { edu: 3, mood: -6, mouth: -2 },
         result: '你把公文摺好夾進書裡。\n「悛悔」這兩個字，你查了字典才會念。' },
-      { text: '在房裡大罵審查委員', fx: { mood: 2, mouth: 4, risk: 10, aff: { lao: -3 } },
-        result: '罵得很爽，罵完很空。\n主管在門口站了很久，你不確定他聽到多少。' },
+      { text: '在房裡大罵審查委員', fx: { mood: -2, mouth: 4, risk: 10, aff: { lao: -3 } },
+        result: '罵得很大聲，罵完很空。\n主管在門口站了很久，你不確定他聽到多少。' },
+      { text: '十天內寫復審書', fx: { edu: 2, mood: -3 },
+        result: '收到處分書的隔天起，有十天可以提復審。\n教授幫你改錯字，駁回理由你背到會念。' },
       { text: '找老董聊聊', req: { prison: 'main', mate: { lao: { gte: 40 } } }, hide: true, fx: { mood: 3, aff: { lao: 6 } },
         result: '老董說他第一次也被駁回。「第二次通過的人，比較不會再回來。」\n你不確定這是安慰還是統計。' }
     ]
@@ -77,8 +79,10 @@
     choices: [
       { text: '接受，回去檢討哪裡不夠', fx: { edu: 3, mood: -6, mouth: -2 },
         result: '你把公文摺好夾進書裡。\n「悛悔」這兩個字，你查了字典才會念。' },
-      { text: '在房裡大罵審查委員', fx: { mood: 2, mouth: 4, risk: 10, aff: { lao: -3 } },
-        result: '罵得很爽，罵完很空。\n主管在門口站了很久，你不確定他聽到多少。' },
+      { text: '在房裡大罵審查委員', fx: { mood: -2, mouth: 4, risk: 10, aff: { lao: -3 } },
+        result: '罵得很大聲，罵完很空。\n主管在門口站了很久，你不確定他聽到多少。' },
+      { text: '十天內寫復審書', fx: { edu: 2, mood: -3 },
+        result: '收到處分書的隔天起，有十天可以提復審。\n教授幫你改錯字，駁回理由你背到會念。' },
       { text: '找老董聊聊', req: { prison: 'main', mate: { lao: { gte: 40 } } }, hide: true, fx: { mood: 3, aff: { lao: 6 } },
         result: '老董說他第一次也被駁回。「第二次通過的人，比較不會再回來。」\n你不確定這是安慰還是統計。' }
     ]
@@ -91,8 +95,10 @@
     choices: [
       { text: '接受，回去檢討哪裡不夠', fx: { edu: 3, mood: -6, mouth: -2 },
         result: '你把公文摺好夾進書裡。\n「悛悔」這兩個字，你查了字典才會念。' },
-      { text: '在房裡大罵審查委員', fx: { mood: 2, mouth: 4, risk: 10, aff: { lao: -3 } },
-        result: '罵得很爽，罵完很空。\n主管在門口站了很久，你不確定他聽到多少。' },
+      { text: '在房裡大罵審查委員', fx: { mood: -2, mouth: 4, risk: 10, aff: { lao: -3 } },
+        result: '罵得很大聲，罵完很空。\n主管在門口站了很久，你不確定他聽到多少。' },
+      { text: '十天內寫復審書', fx: { edu: 2, mood: -3 },
+        result: '收到處分書的隔天起，有十天可以提復審。\n教授幫你改錯字，駁回理由你背到會念。' },
       { text: '找老董聊聊', req: { prison: 'main', mate: { lao: { gte: 40 } } }, hide: true, fx: { mood: 3, aff: { lao: 6 } },
         result: '老董說他第一次也被駁回。「第二次通過的人，比較不會再回來。」\n你不確定這是安慰還是統計。' }
     ]
@@ -140,7 +146,7 @@
       { text: 'Ken 哥的車停在路邊，墨鏡還是沒拔', fx: { plan: 6, fans: 4, mood: 2 },
         result: 'Ken 哥：「歡迎回來！我第一支影片的標題都想好了。」\n你還沒坐穩，他已經開始錄了。' },
       { text: '自己搭公車回家', fx: { mood: -2, edu: 3, social: -2 },
-        result: '公車上沒人認得你。你戴好口罩，一半是怕被認出，一半是怕沒被認出。' }
+        result: '門口沒有家人，只有更生保護會的人塞給你車票錢和一個便當。\n公車上沒人認得你。你戴好口罩，一半是怕被認出，一半是怕沒被認出。' }
     ]
   });
 
@@ -151,7 +157,7 @@
     choices: [
       { text: '正式道歉，講清楚這幾年', fx: { edu: 5, fans: 4, mouth: -3, mood: -3 }, chain: { id: 'o_first_stream_2', after: 1 }, setFlag: 'o_apology',
         result: '你講了四十分鐘，沒有一句「但是」。\n聊天室慢了下來。' },
-      { text: '照舊嘴砲：「冠軍回來了，該怕的人自己知道。」', fx: { fans: 10, mouth: 4, mood: 5, risk: 10 }, chain: { id: 'o_first_stream_2', after: 1 },
+      { text: '照舊嘴砲：「冠軍回來了，該怕的人自己知道。」', fx: { fans: 10, mouth: 4, risk: 10 }, chain: { id: 'o_first_stream_2', after: 1 },
         result: '同時在線破紀錄。抖內破紀錄。檢舉也破紀錄。' },
       { text: '不提過去，直接打排位', fx: { fans: 5, plan: 3, mood: 2 }, chain: { id: 'o_first_stream_2', after: 1 },
         result: '你連輸五場。聊天室：「坐牢坐到手生」。\n你回：「這叫重新校準。」' }
@@ -295,8 +301,8 @@
         result: '封鎖鍵按下去的時候，你想到小凱。\n「高薪打工」，他當初也是這樣被騙的。' },
       { text: '把對話截圖報警', fx: { edu: 6, fans: 3, social: -4, stamina: -3 },
         result: '警察說謝謝你。這是你人生中第一次被警察道謝。' },
-      { text: '「先聽聽看是什麼。」', fx: { money: 300, mood: 3, risk: 30 },
-        result: '你只是「聽聽看」，錢就轉進來了。\n你看著那筆錢，手有點抖。' }
+      { text: '「先聽聽看是什麼。」', fx: { money: 300, mood: -2, risk: 30 },
+        result: '你只是「聽聽看」，錢就轉進來了。\n你看著那筆錢，手有點抖。\n觀護人下週約談，第一句就問：「最近跟誰聯絡？」' }
     ]
   });
 
