@@ -19,7 +19,7 @@
   });
 
   E.push({
-    id: 'real_count', who: 'guard', prisons: ['main'], chapter: [1, 2, 3], repeat: true, cooldown: 3, weight: 10,
+    id: 'real_count', who: 'guard', prisons: ['main'], chapter: [1, 2, 3], repeat: true, cooldown: 8, weight: 8,
     title: '收封報數',
     text: '下午收封回舍房，全房同學在床位上坐成一排。\n主管站在門口：「報數！」前面的人報到「六」，輪到你。',
     choices: [

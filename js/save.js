@@ -152,7 +152,7 @@
   function info(slot) {
     var p = readPayload(slot);
     if (!p) return null;
-    return { at: p.at, month: p.month, grade: p.grade };
+    return { at: p.at, month: p.month, grade: p.grade, name: p.state && p.state.name, out: !!(p.state && p.state.out) };
   }
 
   function remove(slot) { store.removeItem(keyOf(slot)); }

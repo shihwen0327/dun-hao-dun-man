@@ -44,7 +44,7 @@
       slots: { am: ['work'], pm: ['work'], out: ['rest', 'gym'], night: ['study', 'sleep'] }
     },
     social: {
-      name: '廣結善緣', icon: '💬', desc: '放封和晚上都找室友聊。人際和好感上升，但聊多了容易被記。',
+      name: '廣結善緣', icon: '💬', desc: '放封和晚上都找室友聊。人際和好感上升，但聊多了容易被記（其他方針比較低調，嘴砲惹事的機會減半）。',
       slots: { am: ['work'], pm: ['work'], out: ['talk', 'gym'], night: ['talk', 'sleep'] }
     },
     health: {

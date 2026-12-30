@@ -1343,3 +1343,12 @@ test('新手前 3 場對決，每回合手上都有打中弱點的牌', () => {
     if (anyHitCard) assert.ok(hasHit, 'seed ' + seed + ' stance ' + s.duel.stance);
   }
 });
+
+test('從嚴管回東部時用東部的文字；鍵盤俠要先遇過第一次', () => {
+  const s = stateAt(30, 2);
+  s.prison = 'strict';
+  s.tr.next = { at: s.month, to: 'far', why: 'back' };
+  assert.ok(E.systemPre(s).indexOf('tr_back_far') >= 0);
+  const t2 = D.events.find((e) => e.id === 'duel_troll_2');
+  assert.deepStrictEqual(t2.req, { flag: 'met_troll' });
+});

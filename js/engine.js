@@ -37,6 +37,7 @@
     RISK_BASE: 3,
     RISK_PER_MOUTH: 0.1, // 嘴砲每點 +0.1% 違規機率（嘴砲 90 ≈ +9%）
     RISK_PER_TALK: 3,
+    FF_CALM_MOUTH: 0.5, // 快轉且方針不是「廣結善緣」時，嘴砲風險 ×0.5
     RISK_MAX: 60,
     SICK_RESET: 40,
     TALK_AFF: 5,
@@ -466,6 +467,7 @@
     var before = snapshot(s), reports = [], from = s.month, v0 = s.violations, stopReason = null;
     while (s.phase === 'plan' && !s.key && !s.out && reports.length < CFG.FF_MAX) {
       var g = 0;
+      s.m.ff = true; // 這個月是照方針快轉的
       while (s.phase === 'plan' && g++ < 8) {
         var r = doAction(s, policyAction(s));
         if (!r.ok) r = doAction(s, { id: slotNow(s) ? slotNow(s).def : 'sleep' });
@@ -1408,10 +1410,15 @@
     return { edu: edu, work: work, conduct: conduct, total: edu + work + conduct };
   }
 
+  /* 照低調的方針快轉時，嘴砲造成的風險減半（只有「廣結善緣」會一直跟人聊） */
+  function mouthRisk(s) {
+    var calm = s.m && s.m.ff && !(s.ff && s.ff.policy === 'social');
+    return s.stats.mouth * CFG.RISK_PER_MOUTH * (calm ? CFG.FF_CALM_MOUTH : 1);
+  }
   function violationChance(s) {
     var p = prisonOf(s);
     var mul = (p && !s.out && p.riskMul) || 1; // 外役監靠信任，沒什麼機會犯規
-    return clamp((CFG.RISK_BASE + traitMod(s, 'risk') + (s.out ? 0 : (s.heat || 0) * CFG.HEAT_RISK) + (facStatus(s) && facStatus(s).standing === 'protected' ? -CFG.FAC_PROTECT : 0) + s.stats.mouth * CFG.RISK_PER_MOUTH + s.m.talks * CFG.RISK_PER_TALK + s.m.risk) * mul, 0, CFG.RISK_MAX);
+    return clamp((CFG.RISK_BASE + traitMod(s, 'risk') + (s.out ? 0 : (s.heat || 0) * CFG.HEAT_RISK) + (facStatus(s) && facStatus(s).standing === 'protected' ? -CFG.FAC_PROTECT : 0) + mouthRisk(s) + s.m.talks * CFG.RISK_PER_TALK + s.m.risk) * mul, 0, CFG.RISK_MAX);
   }
 
   /* 違規被抓的原因：挑這個月風險裡占最多的那一項 */
@@ -1420,7 +1427,7 @@
       [s.m.talks * CFG.RISK_PER_TALK, '聊天聊太多，被主管盯上'],
       [s.m.risk, '摸魚或私下的小動作被看到'],
       [(s.heat || 0) * CFG.HEAT_RISK, '風聲太大，主管特別注意你'],
-      [s.stats.mouth * CFG.RISK_PER_MOUTH, '嘴太賤，跟人起口角'],
+      [mouthRisk(s), '嘴太賤，跟人起口角'],
       [CFG.RISK_BASE + traitMod(s, 'risk'), '內務沒整理好，被抓小毛病']
     ];
     parts.sort(function (a, b) { return b[0] - a[0]; });
@@ -1666,7 +1673,7 @@
     if (t.next && s.month >= t.next.at) {
       var n = t.next;
       transfer(s, n.to, n.why);
-      out.push(n.why === 'back' ? 'tr_back' : n.why === 'kicked' ? 'tr_kicked' : 'tr_to_' + n.to);
+      out.push(n.why === 'back' ? (n.to === 'far' && findEvent('tr_back_far') ? 'tr_back_far' : 'tr_back') : n.why === 'kicked' ? 'tr_kicked' : 'tr_to_' + n.to);
       return out;
     }
     if (t.apply != null && s.month >= t.apply) {

@@ -124,6 +124,19 @@
     ]
   });
 
+  /* 從嚴管回到東部（移嚴管前待的是東部監所） */
+  E.push({
+    id: 'tr_back_far', who: 'guard', system: true,
+    title: '回到東部',
+    text: '囚車又開了一次很久的山路。鐵門打開，海風的鹹味跟著灌進來。\n阿海抬頭：「你回來了？鯖魚季剛過。」',
+    choices: [
+      { text: '「我回來了。」', fx: { mood: 5, social: 3, aff: { hai: 5, pang: 4 } },
+        result: '胖達把你的床位整理過了：「怕你回來沒地方睡。」\n嚴管的事，你決定先不講。' },
+      { text: '默默把東西放回原來的床位', fx: { mood: 3, edu: 2 },
+        result: '床還是那張床。窗外的海還是那片海。' }
+    ]
+  });
+
   /* ───── 在其他監所假釋通過 ───── */
   E.push({
     id: 'parole_pass_away', who: 'guard', system: true,

@@ -196,7 +196,7 @@
     { text: '跟旁邊的人點頭打招呼', fx: { social: 2, mood: 2, risk: 3 }, result: '沒說話也算有交流。你把這招記下來。' },
     { text: '大聲說這裡安靜到能聽見主管眨眼', req: { stat: { mouth: { gte: 65 } } }, fx: { mood: 4, mouth: 2, risk: 8 }, result: '主管看著你。你突然很清楚自己眨眼的聲音。' }
   ] });
-  E.push({ id: 'st_2', who: 'guard', prisons: ['strict'], chapter: [2, 3], title: '搜房時間', text: '主管帶人搜房，逐項檢查物品和床位。\n你的東西都在位置上，心跳倒是沒有。', choices: [
+  E.push({ id: 'st_2', who: 'guard', prisons: ['strict'], chapter: [2, 3], title: '搜房時間', text: '主管帶人搜房，逐項檢查物品和床位。\n你的東西都乖乖待在原位，只有你的心跳亂跑。', choices: [
     { text: '配合檢查，有問題就照程序說明', fx: { edu: 3, mood: -2 }, result: '檢查很快結束。規矩沒有稱讚你，但也沒找你麻煩。' },
     { text: '主動把容易混亂的物品整理好', fx: { social: 2, stamina: -2 }, result: '主管點頭，叫你保持這樣。你覺得這算好評。' },
     { text: '「主管，這裡比我的抽屜還乾淨。」', req: { stat: { mouth: { gte: 55 } } }, fx: { mood: 3, mouth: 2, risk: 3 }, result: '主管問你抽屜在哪。你決定不要描述得太詳細。' }

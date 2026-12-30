@@ -192,7 +192,7 @@
         result: '熱水沒來，但大家記住你排在最後。' }
     ] });
 
-  daily({ id: 'd_a_4', who: 'sys', cooldown: 10, title: '合作社缺貨',
+  daily({ id: 'd_a_4', who: 'sys', cooldown: 14, title: '合作社缺貨',
     text: '合作社窗口貼了一張紙：「泡麵本週缺貨。」\n整條走廊的人都沉默了。',
     choices: [
       { text: '把自己的泡麵藏好', req: { item: 'noodle' }, fx: { mood: 2, social: -2 },

@@ -337,6 +337,8 @@
     $('title-art').innerHTML = face('ayi', 120);
     var hasAuto = !!S.info('auto');
     $('btn-continue').disabled = !hasAuto;
+    var ai = hasAuto && S.info('auto');
+    $('btn-continue').textContent = ai ? '繼續：' + (ai.name || '阿椅') + '・' + (ai.out ? '出獄後' : '第 ' + ai.month + ' 月') : '繼續（自動存檔）';
     // 有自動存檔時「繼續」才是主按鈕，避免手快按到新遊戲蓋掉存檔
     $('btn-continue').classList.toggle('primary', hasAuto);
     $('btn-new').classList.toggle('primary', !hasAuto);
@@ -732,7 +734,7 @@
   function sneakHint(s) {
     var info = E.sneakInfo(s);
     return '<div class="sneak-box"><b>' + info.def.icon + ' ' + esc(info.def.name) + '：把' + esc(info.def.item) + '交給 ' + esc(D.characters[info.to].name) + '</b>' +
-      '<small>走到他旁邊按「互動」。避開主管的黃色視線，可以躲在工作台、菜圃後面；被看到時頭上的量表會變滿。</small></div>';
+      '<small>走到他旁邊按「互動」。避開主管的黃色視線，可以躲在工作台、牆壁或菜圃後面；被看到時頭上的量表會變滿。</small></div>';
   }
 
   /* ───── 黑市 ───── */
@@ -833,7 +835,7 @@
   function renderDuel() {
     var d = state.duel, o = D.duelOpponents[d.opp], st = D.duelStances[d.stance], last = ui.duelLast;
     // 前 3 場對決幫新手標出：⭐ 打中弱點、✖ 會反效果；之後只看態度提示自己判斷
-    var coach = (state.counts.duels || 0) <= 3;
+    var coach = (state.counts.duels || 0) <= 3 || !!o.boss; // 假釋魔王是最後一戰：一直給提示，輸贏看紀錄和出牌
     var cards = d.hand.map(function (id, i) {
       var c = D.duelCards[id], pw = E.cardPower(state, id), tired = E.duelRepeat(state, id);
       var mul = coach && E.duelMul ? E.duelMul(state, id) : 1;
@@ -902,7 +904,8 @@
     if (!E.violationChance) return '';
     var pol = D.policies[s.ff.policy] || {}, talks = 0;
     Object.keys(pol.slots || {}).forEach(function (k) { if ((pol.slots[k] || [])[0] === 'talk') talks++; });
-    var vc = Math.round(Math.min(E.CFG.RISK_MAX, E.violationChance(s) + talks * E.CFG.RISK_PER_TALK));
+    var calmCut = s.ff.policy === 'social' ? 0 : s.stats.mouth * E.CFG.RISK_PER_MOUTH * (1 - (E.CFG.FF_CALM_MOUTH || 1));
+    var vc = Math.round(Math.min(E.CFG.RISK_MAX, Math.max(0, E.violationChance(s) - calmCut) + talks * E.CFG.RISK_PER_TALK));
     if (vc < 15) return '';
     var top = riskParts(s)[0];
     var why = talks * E.CFG.RISK_PER_TALK > (top ? top.v : 0) ? '這個方針聊天聊很多' : top ? top.t.split('：')[0] : '';
@@ -940,7 +943,7 @@
   function ffLine(r) {
     var parts = [];
     if (r.promoted && !promoDup(r)) parts.push('<span class="good">🎉 升上' + E.GRADE_NAME[r.grade] + '</span>');
-    if (r.violation) parts.push('<span class="bad">⚠ 違規：' + esc(r.violation) + '</span>');
+    if (r.violation) parts.push('<span class="bad">⚠ 違規：' + esc(r.violation) + (r.violWhy ? '（' + esc(r.violWhy) + '）' : '') + '</span>');
     if (r.reduced) parts.push('⏳ 縮刑 ' + r.reduced + ' 天');
     if (r.transfer) parts.push('<span class="' + (r.transfer === 'back' ? 'good' : 'bad') + '">📦 下個月移監：' + esc(E.REASON_NAME[r.transfer] || r.transfer) + '</span>');
     if (r.sick) parts.push('<span class="bad">🚑 撐不住，要進病舍</span>');
@@ -1126,9 +1129,31 @@
       return;
     }
     ui.dialog = r.monthDone ? { type: 'night' } : null;
+    // 出獄後第一次開台：聊天室洗版小劇場（復出的爽點）
+    if (act.id === 'stream' && state.counts.streams === 1) ui.dialog = { type: 'info', who: 'fan', title: '📺 復出第一場直播', text: firstStreamText(state), next: ui.dialog };
     render();
     showDeltas(r.deltas);
     if (act.perf) toast('表現' + D.minigames.label[act.perf] + '！');
+  }
+
+  /* 結局分享：手機用系統分享，電腦就複製到剪貼簿 */
+  function shareEnding(s, e) {
+    var txt = '我在《蹲好蹲滿》用「' + E.fill(s, '{name}') + '」在第 ' + (s.out && s.out.from ? s.out.from : s.month) + ' 個月走出大門，拿到結局「' + e.name + '」：' + e.desc +
+      '（違規 ' + s.violations + ' 次、粉絲 ' + s.stats.fans + '）' + (location.protocol.indexOf('http') === 0 ? '\n' + location.origin + location.pathname : '');
+    if (navigator.share) { navigator.share({ title: '蹲好蹲滿', text: txt }).catch(function () {}); return; }
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { toast('已複製，可以貼給朋友了'); }, function () { toast(txt); });
+    else toast(txt);
+  }
+  function firstStreamText(s) {
+    var nm = E.fill(s, '{name}'), fans = s.stats.fans;
+    return '你按下「開始直播」。鏡頭的小紅燈亮起來，跟監所走廊的監視器一模一樣。\n' +
+      '💬 老粉_2019：「' + nm + '！！！真的是你」\n' +
+      '💬 路過的：「這誰」\n' +
+      '💬 呵：「坐過牢的也能開台喔？」\n' +
+      '💬 老粉_2019：「樓上閉嘴，他蹲滿了好嗎」\n' +
+      '💬 匿名觀眾：「所以裡面的泡麵好吃嗎」\n' +
+      (fans >= 50 ? '同時在線數字一直跳，Ken 哥在鏡頭外比了一個「破紀錄」的手勢。' : fans >= 20 ? '同時在線不算多，但每一個留言你都看得完。' : '同時在線 7 人。其中一個是 Ken 哥，一個是你媽。') +
+      '\n你深吸一口氣：「大家好，我回來了。」';
   }
 
   var NIGHT_IN = [
@@ -1202,7 +1227,7 @@
       setDialog('<p class="quip">' + (state.out ? '🌃 ' : '🌙 ') + esc(q) + '</p>' +
         foot(state.phase === 'summary' ? '<button class="btn primary wide" id="btn-ok">看月底結算</button>'
           : '<button class="btn primary wide" id="btn-ok">看看這個月發生什麼事</button>'));
-      $('btn-ok').onclick = function () { ui.dialog = null; render(); };
+      $('btn-ok').onclick = function () { ui.dialog = dg.next || null; render(); };
       return;
     }
     if (dg.type === 'result') {
@@ -1457,8 +1482,9 @@
       '<p class="note">' + esc(mates) + '</p>' + trs +
       (E.traitOf(s) ? '<p class="note">本局特質：' + esc(E.traitOf(s).name) + '</p>' : '') +
       endingHint(s, S.meta()) +
-      foot('<div class="row-btns"><button class="btn" id="btn-gal">結局圖鑑</button><button class="btn" id="btn-title">回標題</button>' +
+      foot('<div class="row-btns"><button class="btn" id="btn-share">📤 分享</button><button class="btn" id="btn-gal">結局圖鑑</button><button class="btn" id="btn-title">回標題</button>' +
       '<button class="btn primary" id="btn-again">再玩一次</button></div>'), true);
+    $('btn-share').onclick = function () { shareEnding(s, e); };
     $('btn-gal').onclick = openGallery;
     $('btn-title').onclick = showTitle;
     $('btn-again').onclick = newRun;

@@ -101,12 +101,12 @@
     title: '直播連線開場白',
     text: '直播連線一接通，鍵盤俠就說：「坐過牢的也能開台喔？」\n聊天室訊息刷得飛快，你看不清內容，只看得清每個人都很閒。',
     choices: [
-      { text: '接下鍵盤俠的嘴砲對決', duel: { opp: 'troll', win: { fx: { mood: 6, mouth: 3, fans: 7 }, result: '你把話題帶回今天的內容，對方只剩幾句重複的酸話。\n聊天室刷起支持，你提醒大家先聽完再刷。' }, lose: { fx: { mood: -7, fans: -6 }, result: '你被對方帶著節奏走，直播主題消失得很有默契。\n聊天室有人問今天到底在播什麼，你也想知道。' } } },
-      { text: '不接招，照原本企劃繼續直播', fx: { plan: 3, fans: 3, mood: 2 }, result: '你看著企劃表繼續講，酸民沒能把整場帶走。\n留言還是很吵，至少這次有主題。' }
+      { text: '接下鍵盤俠的嘴砲對決', duel: { opp: 'troll', win: { setFlag: 'met_troll', fx: { mood: 6, mouth: 3, fans: 7 }, result: '你把話題帶回今天的內容，對方只剩幾句重複的酸話。\n聊天室刷起支持，你提醒大家先聽完再刷。' }, lose: { setFlag: 'met_troll', fx: { mood: -7, fans: -6 }, result: '你被對方帶著節奏走，直播主題消失得很有默契。\n聊天室有人問今天到底在播什麼，你也想知道。' } } },
+      { text: '不接招，照原本企劃繼續直播', setFlag: 'met_troll', fx: { plan: 3, fans: 3, mood: 2 }, result: '你看著企劃表繼續講，酸民沒能把整場帶走。\n留言還是很吵，至少這次有主題。' }
     ]
   });
   E.push({
-    id: 'duel_troll_2', who: 'troll', chapter: [4], repeat: true, cooldown: 8,
+    id: 'duel_troll_2', who: 'troll', chapter: [4], repeat: true, cooldown: 8, req: { flag: 'met_troll' }, // 先遇過第一次才會「又一個」
     title: '又一個匿名帳號',
     text: '連線觀眾換了名字，酸你的句型倒是像同一份講義。\n你懷疑他有備課，還是你們兩個都只會同一種題目。',
     choices: [
