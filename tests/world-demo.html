@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>World 測試頁</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px sans-serif; }
+  #wrap { position: relative; width: 100%; max-width: 360px; height: 420px; margin: 0 auto; }
+  #cv { width: 100%; height: 100%; display: block; }
+  #joy { position: absolute; left: 14px; bottom: 14px; width: 96px; height: 96px; border-radius: 50%;
+         background: rgba(255,255,255,0.12); border: 2px solid rgba(255,255,255,0.25); }
+  #joy .knob { position: absolute; left: 28px; top: 28px; width: 40px; height: 40px; border-radius: 50%;
+               background: rgba(255,255,255,0.5); pointer-events: none; }
+  #log { max-width: 360px; margin: 6px auto; height: 140px; overflow: auto; background: #222; padding: 4px; white-space: pre-wrap; }
+  #bar { max-width: 360px; margin: 6px auto; display: flex; gap: 4px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="cv"></canvas><div id="joy"><div class="knob"></div></div></div>
+<div id="bar">
+  <button id="lock">鎖定切換</button><button id="ft">浮字</button><button id="ws">換工場</button><button id="rs">回出生點</button><button id="h">高度切換</button>
+</div>
+<div id="near" style="max-width:360px;margin:0 auto">near: -</div>
+<div id="log"></div>
+<script src="../data/characters.js"></script>
+<script src="../data/map.js"></script>
+<script src="../js/art.js"></script>
+<script>
+  // art.js 還沒寫好時用的暫時替身（只在測試頁）
+  if (!window.Art) {
+    window.ART_STUB = true;
+    window.Art = {
+      drawPerson: function (ctx, id, x, y, o) {
+        var c = { ayi: '#3d7bd9', lao: '#e0b52a', bo: '#ddd', guard: '#2f4f7f' }[id] || '#888';
+        var bob = o.walking ? Math.abs(Math.sin(o.phase)) * 2 : 0;
+        ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x, y, 11, 4, 0, 0, 7); ctx.fill();
+        ctx.fillStyle = c; ctx.fillRect(x - 11, y - 30 - bob, 22, 28);
+        ctx.fillStyle = '#f3cfa8'; ctx.beginPath(); ctx.arc(x, y - 36 - bob, 10, 0, 7); ctx.fill();
+        ctx.fillStyle = '#000';
+        var ex = { left: -4, right: 4, up: 0, down: 0 }[o.dir];
+        if (o.dir !== 'up') { ctx.fillRect(x - 4 + ex, y - 38 - bob, 2, 2); ctx.fillRect(x + 2 + ex, y - 38 - bob, 2, 2); }
+      },
+      drawProp: function (ctx, p, T, o) {
+        ctx.fillStyle = p.block ? '#7a5a3a' : 'rgba(120,90,60,0.5)';
+        ctx.fillRect(p.x * T + 2, p.y * T + 2, p.w * T - 4, p.h * T - 4);
+        ctx.fillStyle = '#fff'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText((p.type || '') + (p.type === 'bench' ? ':' + o.workshop : ''), (p.x + p.w / 2) * T, (p.y + p.h / 2) * T + 3);
+      }
+    };
+  }
+</script>
+<script src="../js/world.js"></script>
+<script>
+  var logEl = document.getElementById('log');
+  function log(s) { logEl.textContent = s + '\n' + logEl.textContent; window.LOGS = (window.LOGS || []); window.LOGS.push(s); }
+  var locked = false;
+  var w = World.create(document.getElementById('cv'), {
+    joystick: document.getElementById('joy'),
+    onInteract: function (t) { log('INTERACT ' + t.kind + ' ' + (t.id || t.prop.id) + ' ' + t.label); w.floatText(t.label + ' +1', '#7f7'); },
+    onNear: function (t) { document.getElementById('near').textContent = 'near: ' + (t ? t.kind + ' ' + t.label : '-'); log('near ' + (t ? t.label : 'null')); }
+  });
+  w.start();
+  window.W = w;
+  log('art stub: ' + !!window.ART_STUB);
+  document.getElementById('lock').onclick = function () { locked = !locked; w.setLocked(locked); log('locked ' + locked); };
+  document.getElementById('ft').onclick = function () { w.floatText('心情 +5', '#7f7'); w.floatText('體力 −3', '#f77'); };
+  var wsi = 0; document.getElementById('ws').onclick = function () { wsi = (wsi + 1) % 3; w.setWorkshop(['bag', 'food', 'laundry'][wsi]); };
+  document.getElementById('rs').onclick = function () { w.resetPlayer(); };
+  document.getElementById('h').onclick = function () { var el = document.getElementById('wrap'); el.style.height = el.style.height === '300px' ? '420px' : '300px'; };
+</script>
+</body>
+</html>

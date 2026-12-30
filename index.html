@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#1b1d24">
+  <title>蹲好蹲滿</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 標題畫面 -->
+  <section id="title-screen" class="screen">
+    <div class="title-wrap">
+      <div class="title-art"><div id="title-art"></div><div class="bars"></div></div>
+      <h1>蹲好蹲滿</h1>
+      <p class="subtitle">前世界冠軍的 50 個月</p>
+      <div class="disclaimer">
+        <b>本作純屬虛構。</b>
+        所有角色、頻道、隊伍、店家、監所皆為虛構，與真實人物、事件無關。<br>
+        制度細節有為了遊戲性而簡化，不代表真實情況。毒品害人害己，請勿嘗試。
+      </div>
+      <div class="menu">
+        <button class="btn primary wide" id="btn-new">新遊戲</button>
+        <button class="btn wide" id="btn-continue">繼續（自動存檔）</button>
+        <button class="btn wide" id="btn-load">讀取存檔／存檔碼</button>
+        <button class="btn wide" id="btn-gallery">結局圖鑑與成就</button>
+      </div>
+      <label class="lang-row">🌐 <select id="lang-sel" aria-label="Language"></select></label>
+      <p class="ver">完整版：50 個月＋出獄復出・10 種結局</p>
+    </div>
+  </section>
+
+  <!-- 遊戲畫面 -->
+  <section id="game" class="screen hidden">
+    <header id="hud"></header>
+    <div id="slots" aria-label="本月行動"></div>
+    <div id="stage">
+      <canvas id="world" aria-label="監所地圖"></canvas>
+      <div class="tools">
+        <button id="nav-shop" title="合作社">🛒</button>
+        <button id="nav-mates" title="室友">👥</button>
+        <button id="nav-save" title="存檔">💾</button>
+        <button id="nav-log" title="紀錄">📜</button>
+        <button id="nav-menu" title="選單">☰</button>
+      </div>
+      <div id="delta-row" class="delta-row" aria-hidden="true"></div>
+      <div id="joy" class="joy" aria-hidden="true"><div class="knob"></div></div>
+      <button id="btn-act" class="act-btn" disabled>互動</button>
+    </div>
+    <section id="dialog" aria-live="polite"></section>
+  </section>
+
+  <!-- 視窗 -->
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <button class="modal-close" id="modal-close" aria-label="關閉">✕</button>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+  <div id="toasts" role="status" aria-live="polite"></div>
+  <div id="gl-pop" class="gl-pop hidden" role="tooltip"></div>
+
+  <!-- 多國語言：要在資料前面（會先載入該語言的字典） -->
+  <script src="js/i18n.js"></script>
+  <!-- 資料 -->
+  <script src="data/characters.js"></script>
+  <script src="data/items.js"></script>
+  <script src="data/events.js"></script>
+  <script src="data/events-mates.js"></script>
+  <script src="data/events-life.js"></script>
+  <script src="data/events-daily.js"></script>
+  <script src="data/events-out.js"></script>
+  <script src="data/events-transfer.js"></script>
+  <script src="data/events-prisons.js"></script>
+  <script src="data/events-real.js"></script>
+  <script src="data/events-duels.js"></script>
+  <script src="data/events-market.js"></script>
+  <script src="data/events-factions.js"></script>
+  <script src="data/endings.js"></script>
+  <script src="data/map.js"></script>
+  <script src="data/outside.js"></script>
+  <script src="data/prisons.js"></script>
+  <script src="data/runs.js"></script>
+  <script src="data/duels.js"></script>
+  <script src="data/market.js"></script>
+  <script src="data/factions.js"></script>
+  <script src="data/stealth.js"></script>
+  <script src="data/glossary.js"></script>
+  <script src="js/i18n-apply.js"></script>
+  <!-- 程式 -->
+  <script src="js/engine.js"></script>
+  <script src="js/save.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/minigames.js"></script>
+  <script src="js/mg-bag.js"></script>
+  <script src="js/mg-gym.js"></script>
+  <script src="js/mg-laundry.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# 自動測試：每次推上來或開 PR 都跑一次（公開 repo＋GitHub 標準機器，免費）
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 規則與資料測試（含多國語言檢查）
+        run: node --test tests/*.test.js
+      - name: 模擬 300 局，確認沒有結局超過 40%
+        run: node tools/sim.js 300 | tail -3
