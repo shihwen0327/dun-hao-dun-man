@@ -1,3 +1,4 @@
+var _T = (typeof window !== 'undefined' ? window : globalThis)._T || function (s) { return s; }; // 多國語言（js/i18n.js）
 /*
  * 走動式地圖（俯視角）：繪製、移動、碰撞、點擊尋路、NPC、互動偵測。
  * 只依賴 GAME_DATA（map / characters）與 Art（js/art.js）。不碰 Engine / UI / Save。
@@ -59,7 +60,7 @@
     var D = G.GAME_DATA || {};
     var M = opts.map || D.map; // 可指定地圖（出獄後用 D.mapOut）
     var CH = D.characters || {};
-    if (!M) throw new Error('World: 找不到 GAME_DATA.map');
+    if (!M) throw new Error(_T('World: 找不到 GAME_DATA.map'));
 
     var T = M.tile || 32;
     var GW = M.grid[0].length;

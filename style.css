@@ -378,3 +378,6 @@ textarea { width: 100%; margin-top: 8px; background: #11131a; color: var(--text)
 /* 假釋通過、出獄的慶祝橫幅 */
 .celebrate { text-align: center; font-weight: 800; font-size: 1.15rem; color: #1a1400; background: linear-gradient(90deg, #ffd34d, #ffb347, #ffd34d); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; animation: celebPop .5s ease-out; }
 @keyframes celebPop { 0% { transform: scale(.6); opacity: 0; } 70% { transform: scale(1.06); } 100% { transform: scale(1); opacity: 1; } }
+/* 語言選單 */
+.lang-row { display: block; text-align: center; margin-top: 10px; font-size: .9rem; }
+.lang-row select { background: var(--panel, #232634); color: var(--text); border: 1px solid #444a5c; border-radius: 6px; padding: 4px 8px; font-size: .9rem; }

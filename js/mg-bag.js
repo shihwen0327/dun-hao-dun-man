@@ -1,11 +1,12 @@
+var _T = (typeof window !== 'undefined' ? window : globalThis)._T || function (s) { return s; }; // 多國語言（js/i18n.js）
 (function (G) {
   'use strict';
   function nm() { var c = G.GAME_DATA && G.GAME_DATA.characters; return (c && c.ayi && c.ayi.name) || '阿椅'; }
   G.Minigames.register('bag', {
-    title: '紙袋特訓',
-    intro: '照著亮黃色的箭頭按方向，連續按對四下就摺好一個紙袋。\n按錯不扣分，只是這袋要重摺（浪費一點時間）。\n二十秒內多做幾個，別讓紙袋看扁你。',
+    title: _T('紙袋特訓'),
+    intro: _T('照著亮黃色的箭頭按方向，連續按對四下就摺好一個紙袋。\n按錯不扣分，只是這袋要重摺（浪費一點時間）。\n二十秒內多做幾個，別讓紙袋看扁你。'),
     duration: 20,
-    goal: { great: 6, ok: 3, unit: '個', label: '摺好紙袋' },
+    goal: { great: 6, ok: 3, unit: _T('個'), label: _T('摺好紙袋') },
     start: function (root, api) {
       var doc = root.ownerDocument || document;
       var dirs = ['left', 'up', 'right', 'down'];
@@ -16,8 +17,8 @@
       var bags = 0;
       var ruined = 0;
       var streak = 0;
-      var GOOD_LINES = ['這袋有冠軍相。', '摺得比福利社的還挺。', '手感來了，繼續！', '這袋可以拿去參展。'];
-      var OOPS_LINES = ['APM 不是這樣用的。', '紙袋表示：再給我一次機會。', '沒事，慢慢看箭頭。', '手比腦快了一點，再來。'];
+      var GOOD_LINES = [_T('這袋有冠軍相。'), _T('摺得比福利社的還挺。'), _T('手感來了，繼續！'), _T('這袋可以拿去參展。')];
+      var OOPS_LINES = [_T('APM 不是這樣用的。'), _T('紙袋表示：再給我一次機會。'), _T('沒事，慢慢看箭頭。'), _T('手比腦快了一點，再來。')];
       var stopped = false;
       var popTimer = null;
       var shakeTimer = null;
@@ -56,8 +57,8 @@
       }
       var wrap = el('div', 'mg-bag-wrap');
       var stats = el('div', 'mg-bag-stats');
-      var bagCount = el('span', '', '完成 0 個');
-      var ruinCount = el('span', '', '重摺 0 次');
+      var bagCount = el('span', '', _T('完成 0 個'));
+      var ruinCount = el('span', '', _T('重摺 0 次'));
       stats.appendChild(bagCount);
       stats.appendChild(ruinCount);
       var panel = el('div', 'mg-bag-panel');
@@ -67,9 +68,9 @@
       var flap = el('div', 'mg-bag-flap');
       sack.appendChild(flap);
       paper.appendChild(sack);
-      var feedback = el('div', 'mg-bag-feedback', nm() + '說：這是熱身，不是紀錄。');
+      var feedback = el('div', 'mg-bag-feedback', nm() + _T('說：這是熱身，不是紀錄。'));
       var controls = el('div', 'mg-bag-controls');
-      var hint = el('div', 'mg-bag-hint', '看亮黃色那格按｜鍵盤可用方向鍵');
+      var hint = el('div', 'mg-bag-hint', _T('看亮黃色那格按｜鍵盤可用方向鍵'));
       var buttons = {};
       var i;
       for (i = 0; i < 4; i += 1) sequence.appendChild(el('div', 'mg-bag-arrow', ''));
@@ -81,7 +82,7 @@
           var btn = el('button', 'mg-bag-btn', arrows[dir]);
           btn.type = 'button';
           btn.style.gridArea = dir; // 十字排法，跟方向鍵位置一致
-          btn.setAttribute('aria-label', '摺紙方向 ' + arrows[dir]);
+          btn.setAttribute('aria-label', _T('摺紙方向 ') + arrows[dir]);
           btn.addEventListener('click', function () { press(dir); });
           buttons[dir] = btn;
           controls.appendChild(btn);
@@ -118,10 +119,10 @@
             bags += 1;
             streak += 1;
             api.progress(bags);
-            if (bags === 3) api.pop('及格了！衝 6 個');
-            else if (bags === 6) api.pop('達標！再多都是賺的');
-            else if (streak >= 2) api.pop('連續 ' + streak + ' 袋！🔥');
-            bagCount.textContent = '完成 ' + bags + ' 個';
+            if (bags === 3) api.pop(_T('及格了！衝 6 個'));
+            else if (bags === 6) api.pop(_T('達標！再多都是賺的'));
+            else if (streak >= 2) api.pop(_T('連續 ') + streak + _T(' 袋！🔥'));
+            bagCount.textContent = _T('完成 ') + bags + _T(' 個');
             bagCount.className = 'mg-bag-pop';
             if (popTimer) clearTimeout(popTimer);
             popTimer = setTimeout(function () { if (!stopped) bagCount.className = ''; }, 220);
@@ -131,7 +132,7 @@
         } else {
           ruined += 1;
           streak = 0;
-          ruinCount.textContent = '重摺 ' + ruined + ' 次';
+          ruinCount.textContent = _T('重摺 ') + ruined + _T(' 次');
           sack.className = 'mg-bag-sack mg-bag-shake';
           if (shakeTimer) clearTimeout(shakeTimer);
           shakeTimer = setTimeout(function () { if (!stopped) sack.className = 'mg-bag-sack'; }, 240);
@@ -152,7 +153,7 @@
       return {
         timeUp: function () {
           // 分數由框架照 goal 換算；按錯只浪費時間，不另外扣分
-          return { count: bags, text: '摺好 ' + bags + ' 個紙袋' + (ruined ? '，中途重摺 ' + ruined + ' 次' : '，一次都沒摺壞！') };
+          return { count: bags, text: _T('摺好 ') + bags + _T(' 個紙袋') + (ruined ? _T('，中途重摺 ') + ruined + _T(' 次') : _T('，一次都沒摺壞！')) };
         },
         stop: function () {
           if (stopped) return;

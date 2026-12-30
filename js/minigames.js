@@ -1,3 +1,4 @@
+var _T = (typeof window !== 'undefined' ? window : globalThis)._T || function (s) { return s; }; // 多國語言（js/i18n.js）
 /*
  * 小遊戲框架：負責外框（說明 → 3-2-1 倒數 → 遊戲 → 結果）、計時、目標顯示與跳過。
  * 各小遊戲寫在 js/mg-*.js，用 Minigames.register(kind, def) 註冊，格式見 mg-gym.js。
@@ -14,12 +15,12 @@
 (function (G) {
   'use strict';
   var defs = {};
-  var GRADE = { great: '表現很好', ok: '表現普通', bad: '表現不太行', skip: '跳過（照一般效果算）' };
+  var GRADE = { great: _T('表現很好'), ok: _T('表現普通'), bad: _T('表現不太行'), skip: _T('跳過（照一般效果算）') };
   // 結果畫面的打氣話：黑色幽默，但不罵玩家
   var CHEER = {
-    great: ['管理員看了都想幫你減刑（不行）。', '這手感，出去可以開班授課。', '舍房的蟑螂都對你肅然起敬。', '今天的你，是全監所的榜樣。'],
-    ok: ['及格！蹲的日子就是一天一天累積。', '穩穩的，像每天準時的點名。', '差一點點就達標，下次一定行。', '不錯了，再快一點點就是傳說。'],
-    bad: ['沒關係，刑期還長，多的是機會練。', '暖身而已，下次一定更順。', '失手不丟臉，你又沒放棄。', '第一次都這樣，冠軍也是摔出來的。']
+    great: [_T('管理員看了都想幫你減刑（不行）。'), _T('這手感，出去可以開班授課。'), _T('舍房的蟑螂都對你肅然起敬。'), _T('今天的你，是全監所的榜樣。')],
+    ok: [_T('及格！蹲的日子就是一天一天累積。'), _T('穩穩的，像每天準時的點名。'), _T('差一點點就達標，下次一定行。'), _T('不錯了，再快一點點就是傳說。')],
+    bad: [_T('沒關係，刑期還長，多的是機會練。'), _T('暖身而已，下次一定更順。'), _T('失手不丟臉，你又沒放棄。'), _T('第一次都這樣，冠軍也是摔出來的。')]
   };
   var current = null;
   var seen = {}; // 這次開遊戲已經看過說明的小遊戲
@@ -45,13 +46,13 @@
     return 0.4 * n / Math.max(1, goal.ok);
   }
   function goalText(goal) {
-    return '🎯 目標：' + goal.label + ' ' + goal.great + ' ' + goal.unit + '（' + goal.ok + ' ' + goal.unit + '就算及格）';
+    return _T('🎯 目標：') + goal.label + ' ' + goal.great + ' ' + goal.unit + '（' + goal.ok + ' ' + goal.unit + _T('就算及格）');
   }
   function goalResult(goal, n) {
-    if (n > goal.great) return '目標 ' + goal.great + ' ' + goal.unit + '，你做到 ' + n + ' ' + goal.unit + '，超標 ' + (n - goal.great) + ' ' + goal.unit + '！';
-    if (n === goal.great) return '目標 ' + goal.great + ' ' + goal.unit + '，剛好達標！';
-    return '目標 ' + goal.great + ' ' + goal.unit + '，你做到 ' + n + ' ' + goal.unit + '，差 ' + (goal.great - n) + ' ' + goal.unit +
-      (n >= goal.ok ? '（已經及格）' : '（' + goal.ok + ' ' + goal.unit + '就及格，差 ' + (goal.ok - n) + ' ' + goal.unit + '）');
+    if (n > goal.great) return _T('目標 ') + goal.great + ' ' + goal.unit + _T('，你做到 ') + n + ' ' + goal.unit + _T('，超標 ') + (n - goal.great) + ' ' + goal.unit + '！';
+    if (n === goal.great) return _T('目標 ') + goal.great + ' ' + goal.unit + _T('，剛好達標！');
+    return _T('目標 ') + goal.great + ' ' + goal.unit + _T('，你做到 ') + n + ' ' + goal.unit + _T('，差 ') + (goal.great - n) + ' ' + goal.unit +
+      (n >= goal.ok ? _T('（已經及格）') : '（' + goal.ok + ' ' + goal.unit + _T('就及格，差 ') + (goal.ok - n) + ' ' + goal.unit + '）');
   }
 
   var CSS =
@@ -104,7 +105,7 @@
     var el = overlay();
     var body = el.querySelector('.mg-body');
     el.querySelector('.mg-title').textContent = def.title;
-    el.querySelector('.mg-time').textContent = def.duration + ' 秒';
+    el.querySelector('.mg-time').textContent = def.duration + _T(' 秒');
     el.querySelector('.mg-timefill').style.width = '100%';
     el.classList.remove('hidden');
     current = { kind: kind, timer: 0, handle: null, cdStop: null };
@@ -116,12 +117,12 @@
     body.innerHTML = '<div class="mg-intro">' +
       (def.goal ? '<p class="mg-result-goal">' + esc(goalText(def.goal)) + '</p>' : '') +
       String(def.intro || '').replace(/阿椅/g, nm()).split('\n').map(function (l) { return '<p>' + esc(l) + '</p>'; }).join('') +
-      '<p class="mg-note">表現很好：收穫加成｜表現差：收穫打折｜跳過：照一般效果算</p>' +
-      '<div class="mg-btns"><button class="btn" data-mg="skip">跳過</button>' +
-      '<button class="btn primary" data-mg="go">開始！</button></div></div>';
+      _T('<p class="mg-note">表現很好：收穫加成｜表現差：收穫打折｜跳過：照一般效果算</p>') +
+      _T('<div class="mg-btns"><button class="btn" data-mg="skip">跳過</button>') +
+      _T('<button class="btn primary" data-mg="go">開始！</button></div></div>');
     body.querySelector('[data-mg=skip]').onclick = function () {
       close();
-      done({ grade: 'skip', score: 0.5, text: '跳過了小遊戲' });
+      done({ grade: 'skip', score: 0.5, text: _T('跳過了小遊戲') });
     };
     body.querySelector('[data-mg=go]').onclick = function () { countdown(def, el, body, done); };
     var go = body.querySelector('[data-mg=go]');
@@ -132,15 +133,15 @@
   //    quick = 跳過了說明頁：多顯示一句玩法提醒和「跳過」按鈕
   function countdown(def, el, body, done, quick) {
     var cur = current;
-    var steps = reducedMotion() ? ['準備！'] : ['3', '2', '1', '開始！'];
+    var steps = reducedMotion() ? [_T('準備！')] : ['3', '2', '1', _T('開始！')];
     var ms = reducedMotion() ? 500 : quick ? 750 : 600;
     var i = 0, timer = 0, ended = false;
     seen[cur.kind] = true;
     body.innerHTML = '<div class="mg-count" role="status" aria-live="assertive"><div class="mg-count-n"></div>' +
       (def.goal ? '<p class="mg-count-goal">' + esc(goalText(def.goal)) + '</p>' : '') +
       (quick ? '<p>' + esc(String(def.intro || '').replace(/阿椅/g, nm()).split('\n')[0]) + '</p>' : '') +
-      '<p class="mg-note">點一下畫面可以直接開始</p>' +
-      (quick ? '<div class="mg-btns" style="justify-content:center"><button class="btn sm" data-mg="skip">跳過小遊戲</button></div>' : '') +
+      _T('<p class="mg-note">點一下畫面可以直接開始</p>') +
+      (quick ? _T('<div class="mg-btns" style="justify-content:center"><button class="btn sm" data-mg="skip">跳過小遊戲</button></div>') : '') +
       '</div>';
     var box = body.querySelector('.mg-count'), num = body.querySelector('.mg-count-n');
     var skip = body.querySelector('[data-mg=skip]');
@@ -149,7 +150,7 @@
         e.stopPropagation(); // 別讓這一下同時被當成「直接開始」
         stop();
         close();
-        done({ grade: 'skip', score: 0.5, text: '跳過了小遊戲' });
+        done({ grade: 'skip', score: 0.5, text: _T('跳過了小遊戲') });
       });
     }
     function show() {
@@ -194,7 +195,7 @@
     var goal = def.goal;
     body.innerHTML = (goal ? '<div class="mg-goal" aria-live="polite"><span class="mg-goal-txt"></span>' +
       '<div class="mg-goal-bar"><div class="mg-goal-fill"></div></div></div>' : '') +
-      '<div class="mg-stage"></div><div class="mg-btns"><button class="btn sm" data-mg="end">提早結束</button></div>';
+      _T('<div class="mg-stage"></div><div class="mg-btns"><button class="btn sm" data-mg="end">提早結束</button></div>');
     var stage = body.querySelector('.mg-stage');
     var finished = false;
     var cur = current; // 這一局自己的狀態，避免關掉後 current 變空
@@ -207,9 +208,9 @@
       if (!goal) return;
       var box = body.querySelector('.mg-goal');
       if (!box) return;
-      var txt = '目標：' + goal.great + ' ' + goal.unit + '，現在 ' + count + ' ' + goal.unit;
-      if (count >= goal.great) txt += ' ✅ 達標！';
-      else if (count >= goal.ok) txt += '（及格了）';
+      var txt = _T('目標：') + goal.great + ' ' + goal.unit + _T('，現在 ') + count + ' ' + goal.unit;
+      if (count >= goal.great) txt += _T(' ✅ 達標！');
+      else if (count >= goal.ok) txt += _T('（及格了）');
       box.querySelector('.mg-goal-txt').textContent = txt;
       box.querySelector('.mg-goal-fill').style.width = Math.min(100, count / goal.great * 100) + '%';
       box.className = 'mg-goal' + (count >= goal.great ? ' mg-goal-great' : '');
@@ -237,7 +238,7 @@
         (useGoal ? '<p class="mg-result-goal">' + esc(goalResult(goal, n)) + '</p>' : '') +
         '<p>' + esc(res.text) + '</p>' +
         (r.noGoal ? '' : '<p class="mg-cheer">' + esc(pick(CHEER[grade])) + '</p>') +
-        '<div class="mg-btns"><button class="btn primary" data-mg="ok">確定</button></div></div>';
+        _T('<div class="mg-btns"><button class="btn primary" data-mg="ok">確定</button></div></div>');
       fill.style.width = '0%';
       var ok = body.querySelector('[data-mg=ok]');
       ok.onclick = function () { current = null; close(); done(res); };
@@ -263,15 +264,15 @@
     } catch (e) {
       // 小遊戲壞掉就當作跳過，主遊戲照常進行
       cur.handle = {};
-      finish({ score: 0.5, text: '（小遊戲出錯，照一般效果算）', noGoal: true });
+      finish({ score: 0.5, text: _T('（小遊戲出錯，照一般效果算）'), noGoal: true });
       return;
     }
     cur.timer = setInterval(function () {
       if (finished) return;
       var left = Math.max(0, total - (Date.now() - t0));
       fill.style.width = (left / total * 100) + '%';
-      timeLabel.textContent = Math.ceil(left / 1000) + ' 秒';
-      if (!warned && left <= 5000 && total > 8000) { warned = true; pop('最後 5 秒！'); }
+      timeLabel.textContent = Math.ceil(left / 1000) + _T(' 秒');
+      if (!warned && left <= 5000 && total > 8000) { warned = true; pop(_T('最後 5 秒！')); }
       if (left <= 0) timeUp();
     }, 100);
     body.querySelector('[data-mg=end]').onclick = function () { timeUp(true); };

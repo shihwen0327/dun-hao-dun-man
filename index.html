@@ -25,6 +25,7 @@
         <button class="btn wide" id="btn-load">讀取存檔／存檔碼</button>
         <button class="btn wide" id="btn-gallery">結局圖鑑與成就</button>
       </div>
+      <label class="lang-row">🌐 <select id="lang-sel" aria-label="Language"></select></label>
       <p class="ver">完整版：50 個月＋出獄復出・10 種結局</p>
     </div>
   </section>
@@ -59,6 +60,8 @@
   <div id="toasts" role="status" aria-live="polite"></div>
   <div id="gl-pop" class="gl-pop hidden" role="tooltip"></div>
 
+  <!-- 多國語言：要在資料前面（會先載入該語言的字典） -->
+  <script src="js/i18n.js"></script>
   <!-- 資料 -->
   <script src="data/characters.js"></script>
   <script src="data/items.js"></script>
@@ -83,6 +86,7 @@
   <script src="data/factions.js"></script>
   <script src="data/stealth.js"></script>
   <script src="data/glossary.js"></script>
+  <script src="js/i18n-apply.js"></script>
   <!-- 程式 -->
   <script src="js/engine.js"></script>
   <script src="js/save.js"></script>

@@ -1,3 +1,4 @@
+var _T = (typeof window !== 'undefined' ? window : globalThis)._T || function (s) { return s; }; // 多國語言（js/i18n.js）
 /*
  * 遊戲引擎：只處理規則與數值，不碰畫面。
  * 瀏覽器與 Node（模擬腳本）都能用。
@@ -87,20 +88,20 @@
     FORGOT_FANS: 25, FORGOT_LETTERS: 3, // 被遺忘的人：粉絲少、幾乎沒寫信、媽媽也沒撐
     KEY_EVENTS_EXTRA: 30, // 關鍵月份多一個事件的機率（%）：事件集中在親手玩的月份
     CHAPTERS: [
-      { id: 1, name: '新收適應', from: 1, to: 6 },
-      { id: 2, name: '站穩腳步', from: 7, to: 25 },
-      { id: 3, name: '假釋攻防', from: 26, to: 999 },
-      { id: 4, name: '出獄復出', from: 0, to: 0 } // 出獄後一律算第四章
+      { id: 1, name: _T('新收適應'), from: 1, to: 6 },
+      { id: 2, name: _T('站穩腳步'), from: 7, to: 25 },
+      { id: 3, name: _T('假釋攻防'), from: 26, to: 999 },
+      { id: 4, name: _T('出獄復出'), from: 0, to: 0 } // 出獄後一律算第四章
     ]
   };
 
   var LABELS = {
-    stamina: '體力', mood: '心情', social: '人際', edu: '教化', mouth: '嘴砲', fans: '粉絲',
-    money: '保管金', plan: '企劃', risk: '違規風險', viol: '違規', work: '作業分', heat: '風聲', restitute: '已賠償'
+    stamina: _T('體力'), mood: _T('心情'), social: _T('人際'), edu: _T('教化'), mouth: _T('嘴砲'), fans: _T('粉絲'),
+    money: _T('保管金'), plan: _T('企劃'), risk: _T('違規風險'), viol: _T('違規'), work: _T('作業分'), heat: _T('風聲'), restitute: _T('已賠償')
   };
-  var REASON_NAME = { far: '超額收容機動移監', viol: '違規太多移嚴管', farm: '入選外役監', back: '移回原監', kicked: '外役監違規退回' };
-  var GRADE_NAME = { 4: '第四級', 3: '第三級', 2: '第二級', 1: '第一級' };
-  var COUNT_NAME = { letters: '寫信', streams: '直播', jobs: '打工', deals: '私下交易' };
+  var REASON_NAME = { far: _T('超額收容機動移監'), viol: _T('違規太多移嚴管'), farm: _T('入選外役監'), back: _T('移回原監'), kicked: _T('外役監違規退回') };
+  var GRADE_NAME = { 4: _T('第四級'), 3: _T('第三級'), 2: _T('第二級'), 1: _T('第一級') };
+  var COUNT_NAME = { letters: _T('寫信'), streams: _T('直播'), jobs: _T('打工'), deals: _T('私下交易') };
 
   /* ───── 隨機數（固定種子，可重現） ───── */
   function rand(s) {
@@ -258,58 +259,58 @@
   /* ───── 條件判斷 ───── */
   function checkReq(s, req) {
     if (!req) return { ok: true };
-    if (req.workshop && workshopOf(s) !== req.workshop) return { ok: false, reason: '工場不符' };
+    if (req.workshop && workshopOf(s) !== req.workshop) return { ok: false, reason: _T('工場不符') };
     if (req.facSide) {
       var fo = facOf(s), want = req.facSide;
       var have = !fo ? null : fo.side || 'none';
-      if (!have || (want === 'any' ? have === 'none' : have !== want)) return { ok: false, reason: '派系立場不符' };
+      if (!have || (want === 'any' ? have === 'none' : have !== want)) return { ok: false, reason: _T('派系立場不符') };
     }
     if (req.facRival != null) {
       var rl = facLeader(s, facRivalKey(s));
-      if (!rl || !s.mates[rl] || s.mates[rl].aff < req.facRival) return { ok: false, reason: '跟對面帶頭的不夠熟（好感要 ' + req.facRival + '）' };
+      if (!rl || !s.mates[rl] || s.mates[rl].aff < req.facRival) return { ok: false, reason: _T('跟對面帶頭的不夠熟（好感要 ') + req.facRival + '）' };
     }
-    if (req.debtPay && (!s.debt || (s.items.noodle || 0) < s.debt.amt)) return { ok: false, reason: '泡麵不夠還（欠 ' + (s.debt ? s.debt.amt : 0) + ' 包）' };
-    if (req.prison && [].concat(req.prison).indexOf(s.prison || 'main') < 0) return { ok: false, reason: '不在這間監所' };
-    if (req.flag && !s.flags[req.flag]) return { ok: false, reason: '條件未達成' };
-    if (req.notFlag && s.flags[req.notFlag]) return { ok: false, reason: '條件未達成' };
+    if (req.debtPay && (!s.debt || (s.items.noodle || 0) < s.debt.amt)) return { ok: false, reason: _T('泡麵不夠還（欠 ') + (s.debt ? s.debt.amt : 0) + _T(' 包）') };
+    if (req.prison && [].concat(req.prison).indexOf(s.prison || 'main') < 0) return { ok: false, reason: _T('不在這間監所') };
+    if (req.flag && !s.flags[req.flag]) return { ok: false, reason: _T('條件未達成') };
+    if (req.notFlag && s.flags[req.notFlag]) return { ok: false, reason: _T('條件未達成') };
     if (req.item && !(s.items[req.item] > 0)) {
-      return { ok: false, reason: '需要「' + (D.items[req.item] ? D.items[req.item].name : req.item) + '」' };
+      return { ok: false, reason: _T('需要「') + (D.items[req.item] ? D.items[req.item].name : req.item) + '」' };
     }
     if (req.money) {
-      if (req.money.gte != null && s.money < req.money.gte) return { ok: false, reason: '保管金需 ' + req.money.gte + ' 元' };
+      if (req.money.gte != null && s.money < req.money.gte) return { ok: false, reason: _T('保管金需 ') + req.money.gte + _T(' 元') };
     }
     if (req.stat) {
       for (var k in req.stat) {
         var r = req.stat[k], v = s.stats[k];
-        if (r.gte != null && v < r.gte) return { ok: false, reason: LABELS[k] + ' ≥ ' + r.gte + ' 解鎖' };
-        if (r.lte != null && v > r.lte) return { ok: false, reason: LABELS[k] + ' ≤ ' + r.lte + ' 才能選' };
+        if (r.gte != null && v < r.gte) return { ok: false, reason: LABELS[k] + ' ≥ ' + r.gte + _T(' 解鎖') };
+        if (r.lte != null && v > r.lte) return { ok: false, reason: LABELS[k] + ' ≤ ' + r.lte + _T(' 才能選') };
       }
     }
     if (req.mate) {
       for (var mid in req.mate) {
         var mr = req.mate[mid], ma = s.mates[mid] ? s.mates[mid].aff : 0;
         var mn = D.characters[mid] ? D.characters[mid].name : mid;
-        if (mr.gte != null && ma < mr.gte) return { ok: false, reason: mn + '好感 ≥ ' + mr.gte };
-        if (mr.lte != null && ma > mr.lte) return { ok: false, reason: mn + '好感 ≤ ' + mr.lte + ' 才會發生' };
+        if (mr.gte != null && ma < mr.gte) return { ok: false, reason: mn + _T('好感 ≥ ') + mr.gte };
+        if (mr.lte != null && ma > mr.lte) return { ok: false, reason: mn + _T('好感 ≤ ') + mr.lte + _T(' 才會發生') };
       }
     }
     if (req.grade) {
-      if (req.grade.lte != null && s.grade > req.grade.lte) return { ok: false, reason: '累進處遇需' + GRADE_NAME[req.grade.lte] + '以上' };
-      if (req.grade.gte != null && s.grade < req.grade.gte) return { ok: false, reason: '條件未達成' };
+      if (req.grade.lte != null && s.grade > req.grade.lte) return { ok: false, reason: _T('累進處遇需') + GRADE_NAME[req.grade.lte] + _T('以上') };
+      if (req.grade.gte != null && s.grade < req.grade.gte) return { ok: false, reason: _T('條件未達成') };
     }
     if (req.count) {
       for (var ck in req.count) {
         var cr = req.count[ck], cv = (s.counts && s.counts[ck]) || 0;
-        if (cr.gte != null && cv < cr.gte) return { ok: false, reason: (COUNT_NAME[ck] || ck) + '需 ' + cr.gte + ' 次' };
-        if (cr.lte != null && cv > cr.lte) return { ok: false, reason: (COUNT_NAME[ck] || ck) + '最多 ' + cr.lte + ' 次' };
+        if (cr.gte != null && cv < cr.gte) return { ok: false, reason: (COUNT_NAME[ck] || ck) + _T('需 ') + cr.gte + _T(' 次') };
+        if (cr.lte != null && cv > cr.lte) return { ok: false, reason: (COUNT_NAME[ck] || ck) + _T('最多 ') + cr.lte + _T(' 次') };
       }
     }
     if (req.outN) {
       var n = s.out ? s.out.n : 0;
-      if (req.outN.gte != null && n < req.outN.gte) return { ok: false, reason: '條件未達成' };
-      if (req.outN.lte != null && n > req.outN.lte) return { ok: false, reason: '條件未達成' };
+      if (req.outN.gte != null && n < req.outN.gte) return { ok: false, reason: _T('條件未達成') };
+      if (req.outN.lte != null && n > req.outN.lte) return { ok: false, reason: _T('條件未達成') };
     }
-    if (req.outType && (!s.out || s.out.type !== req.outType)) return { ok: false, reason: '條件未達成' };
+    if (req.outType && (!s.out || s.out.type !== req.outType)) return { ok: false, reason: _T('條件未達成') };
     return { ok: true };
   }
 
@@ -381,8 +382,8 @@
     if (s.tr && !s.out) s.tr.violMonths.push(s.month);
     if (type === 'shop') s.shopLock = Math.max(s.shopLock, 1);
     if (type === 'iso') s.isoNext = true;
-    var name = { warn: '警告', shop: '停止使用合作社一個月', iso: '移入違規舍（下個月只有 2 個行動）' }[type];
-    addLog(s, '違規：' + name);
+    var name = { warn: _T('警告'), shop: _T('停止使用合作社一個月'), iso: _T('移入違規舍（下個月只有 2 個行動）') }[type];
+    addLog(s, _T('違規：') + name);
     return name;
   }
 
@@ -479,8 +480,8 @@
       nextMonth(s);
       // 快轉中被記太多次違規，或下個月要移監：停下來讓玩家自己處理
       if (s.out) break;
-      if (s.violations - v0 >= CFG.FF_STOP_VIOL) { stopReason = '快轉期間被記了 ' + (s.violations - v0) + ' 次違規，先停下來，這個月自己來。'; s.key = true; }
-      else if (s.tr && s.tr.next && !s.out) { stopReason = '收到移監通知，這個月自己來。'; s.key = true; }
+      if (s.violations - v0 >= CFG.FF_STOP_VIOL) { stopReason = _T('快轉期間被記了 ') + (s.violations - v0) + _T(' 次違規，先停下來，這個月自己來。'); s.key = true; }
+      else if (s.tr && s.tr.next && !s.out) { stopReason = _T('收到移監通知，這個月自己來。'); s.key = true; }
     }
     var after = snapshot(s), deltas = {};
     Object.keys(after).forEach(function (k) { if (after[k] !== before[k]) deltas[k] = after[k] - before[k]; });
@@ -497,7 +498,7 @@
       }
     });
     s.sickNext = false;
-    addLog(s, '在病舍躺了一個月。');
+    addLog(s, _T('在病舍躺了一個月。'));
     beginEvents(s);
     return d;
   }
@@ -575,14 +576,14 @@
     if (!o) return null;
     s.m.sneaks = (s.m.sneaks || []).concat(giver);
     s.sneak = { kind: o.kind, from: o.from, to: o.to, slot: s.actions.length };
-    addLog(s, D.characters[o.from].name + '拜託你把東西送給' + D.characters[o.to].name + '。');
+    addLog(s, D.characters[o.from].name + _T('拜託你把東西送給') + D.characters[o.to].name + '。');
     return s.sneak;
   }
   function sneakCancel(s) {
     if (!s.sneak) return null;
     var from = s.sneak.from, d = {};
     if (s.mates[from]) { s.mates[from].aff = clamp(s.mates[from].aff - 2, 0, 100); d.aff = {}; d.aff[from] = -2; }
-    addLog(s, '把東西還給' + D.characters[from].name + '，說這次不方便。');
+    addLog(s, _T('把東西還給') + D.characters[from].name + _T('，說這次不方便。'));
     s.sneak = null;
     return d;
   }
@@ -659,7 +660,7 @@
       f.tension = 0;
       s.counts.sides = (s.counts.sides || 0) + 1;
       if (turncoat) s.flags.turncoat = true;
-      addLog(s, (turncoat ? '倒戈，' : '') + '站到了' + facDef(s, kind).name + '這邊。');
+      addLog(s, (turncoat ? _T('倒戈，') : '') + _T('站到了') + facDef(s, kind).name + _T('這邊。'));
     } else if (kind === 'none') {
       facAff(s, 'a', -3, d);
       facAff(s, 'b', -3, d);
@@ -734,11 +735,11 @@
     return (s.debt && s.debt.from) || brokerOf(s) || 'roach';
   }
   function offerOk(s, of) {
-    if (of.noodle < 0 && noodles(s) < -of.noodle) return { ok: false, reason: '泡麵不夠（要 ' + (-of.noodle) + ' 包）' };
+    if (of.noodle < 0 && noodles(s) < -of.noodle) return { ok: false, reason: _T('泡麵不夠（要 ') + (-of.noodle) + _T(' 包）') };
     if (of.loan === 'repay') {
-      if (!s.debt) return { ok: false, reason: '你沒有欠債' };
-      if (noodles(s) < s.debt.amt) return { ok: false, reason: '泡麵不夠還（欠 ' + s.debt.amt + ' 包）' };
-    } else if (of.loan && s.debt) return { ok: false, reason: '先把上一筆還清' };
+      if (!s.debt) return { ok: false, reason: _T('你沒有欠債') };
+      if (noodles(s) < s.debt.amt) return { ok: false, reason: _T('泡麵不夠還（欠 ') + s.debt.amt + _T(' 包）') };
+    } else if (of.loan && s.debt) return { ok: false, reason: _T('先把上一筆還清') };
     return checkReq(s, of.req);
   }
   /* 這個時段能做的交易清單（給畫面和模擬用） */
@@ -763,10 +764,10 @@
   }
   function afterDeal(s, of) {
     s.counts.deals = (s.counts.deals || 0) + 1;
-    if (of.loan === 'repay') { addLog(s, '還清了欠' + D.characters[s.debt.from].name + '的泡麵。'); s.debt = null; }
+    if (of.loan === 'repay') { addLog(s, _T('還清了欠') + D.characters[s.debt.from].name + _T('的泡麵。')); s.debt = null; }
     else if (of.loan) {
       s.debt = { amt: of.loan.amt, due: s.month + of.loan.months, from: brokerOf(s) };
-      addLog(s, '跟' + D.characters[s.debt.from].name + '借了泡麵，第 ' + s.debt.due + ' 個月底前要還 ' + of.loan.amt + ' 包。');
+      addLog(s, _T('跟') + D.characters[s.debt.from].name + _T('借了泡麵，第 ') + s.debt.due + _T(' 個月底前要還 ') + of.loan.amt + _T(' 包。'));
     }
     if (of.buff) s.buffs[of.buff] = true;
   }
@@ -812,26 +813,26 @@
 
   function canDoAction(s, id, target, deal) {
     var a = actionsOf(s)[id];
-    if (!a) return { ok: false, reason: '未知行動' };
+    if (!a) return { ok: false, reason: _T('未知行動') };
     if (id === 'sneak') {
-      if (!s.sneak || s.sneak.slot !== s.actions.length) return { ok: false, reason: '沒有要送的東西' };
+      if (!s.sneak || s.sneak.slot !== s.actions.length) return { ok: false, reason: _T('沒有要送的東西') };
       return { ok: true };
     }
-    if (s.sneak) return { ok: false, reason: '身上還有要送的東西，先送到或放棄' };
+    if (s.sneak) return { ok: false, reason: _T('身上還有要送的東西，先送到或放棄') };
     if (id === 'deal') {
-      if (s.out) return { ok: false, reason: '出獄了，不碰黑市' };
+      if (s.out) return { ok: false, reason: _T('出獄了，不碰黑市') };
       var slot0 = slotNow(s);
-      if (slot0 && slot0.acts.indexOf('deal') < 0) return { ok: false, reason: slot0.name + '時段不能私下交易' };
-      if (!brokerHere(s)) return { ok: false, reason: '中間人不在這裡' };
+      if (slot0 && slot0.acts.indexOf('deal') < 0) return { ok: false, reason: slot0.name + _T('時段不能私下交易') };
+      if (!brokerHere(s)) return { ok: false, reason: _T('中間人不在這裡') };
       var of = findOffer(deal);
-      if (!of) return { ok: false, reason: '要選一筆交易' };
+      if (!of) return { ok: false, reason: _T('要選一筆交易') };
       return offerOk(s, of);
     }
-    if (a.cost && s.money < a.cost) return { ok: false, reason: '保管金不足' };
+    if (a.cost && s.money < a.cost) return { ok: false, reason: _T('保管金不足') };
     var slot = slotNow(s);
-    if (slot && slot.acts.indexOf(id) < 0) return { ok: false, reason: slot.name + '時段不能' + a.name };
+    if (slot && slot.acts.indexOf(id) < 0) return { ok: false, reason: slot.name + _T('時段不能') + a.name };
     if (slot && id === 'talk' && target && talkTargets(s).indexOf(target) < 0) {
-      return { ok: false, reason: '對方不在這裡' };
+      return { ok: false, reason: _T('對方不在這裡') };
     }
     return { ok: true };
   }
@@ -897,8 +898,8 @@
 
   /* 執行單一行動，並在行動用完時開始事件。 */
   function doAction(s, act) {
-    if (s.phase !== 'plan') return { ok: false, reason: '現在不能行動' };
-    if (s.actions.length >= s.slots) return { ok: false, reason: '這個月的行動用完了' };
+    if (s.phase !== 'plan') return { ok: false, reason: _T('現在不能行動') };
+    if (s.actions.length >= s.slots) return { ok: false, reason: _T('這個月的行動用完了') };
     var can = canDoAction(s, act && act.id, act && act.target, act && act.deal);
     if (!can.ok) return { ok: false, reason: can.reason };
     var slotName = slotNow(s) ? slotNow(s).name + '・' : '';
@@ -915,7 +916,7 @@
       s.counts.sneaks = (s.counts.sneaks || 0) + 1;
       if (act.ok) s.counts.sneakOk = (s.counts.sneakOk || 0) + 1;
       else s.flags.sneak_caught = true;
-      sneakName = '：' + D.stealth.kinds[s.sneak.kind].name + (act.ok ? '（成功）' : '（被抓到）');
+      sneakName = '：' + D.stealth.kinds[s.sneak.kind].name + (act.ok ? _T('（成功）') : _T('（被抓到）'));
       act = { id: 'sneak', ok: !!act.ok, target: s.sneak.to };
       s.sneak = null;
     }
@@ -926,8 +927,8 @@
     }
     if (act.id === 'deal' && findOffer(act.deal)) name += '：' + findOffer(act.deal).name;
     name += sneakName;
-    if (act.perf && D.minigames && D.minigames.label[act.perf]) name += '・表現' + D.minigames.label[act.perf];
-    addLog(s, '行動：' + slotName + name);
+    if (act.perf && D.minigames && D.minigames.label[act.perf]) name += _T('・表現') + D.minigames.label[act.perf];
+    addLog(s, _T('行動：') + slotName + name);
     var monthDone = s.actions.length >= s.slots;
     if (monthDone) beginEvents(s);
     return { ok: true, deltas: deltas, monthDone: monthDone, left: s.slots - s.actions.length };
@@ -942,14 +943,14 @@
       var id = slot ? slot.def : 'sleep';
       var r = doAction(s, { id: id });
       if (!r.ok) { r = doAction(s, { id: 'sleep' }); }
-      if (!r.ok) { addLog(s, '提早熄燈。'); beginEvents(s); break; }
+      if (!r.ok) { addLog(s, _T('提早熄燈。')); beginEvents(s); break; }
     }
     return true;
   }
 
   /* actions: [{ id, target }] */
   function submitActions(s, actions) {
-    if (s.phase !== 'plan') throw new Error('目前不是排行動的階段');
+    if (s.phase !== 'plan') throw new Error(_T('目前不是排行動的階段'));
     var deltas = {};
     actions.slice(0, s.slots).forEach(function (act) {
       var result = doAction(s, act);
@@ -1003,7 +1004,7 @@
    * 主角是室友、標了 mates:true、或內文提到室友／同學／這間監所的室友名字 */
   function needsMates(ev) {
     if (ev._mates != null) return ev._mates;
-    var c = D.characters || {}, names = ['室友', '同學', '全房', '舍房裡'];
+    var c = D.characters || {}, names = [_T('室友'), _T('同學'), _T('全房'), _T('舍房裡')];
     for (var k in c) if (c[k] && c[k].mate && c[k].name) names.push(c[k].name);
     var txt = (ev.title || '') + (ev.text || '');
     ev._mates = !!(ev.mates || (c[ev.who] && c[ev.who].mate) || names.some(function (n) { return txt.indexOf(n) >= 0; }));
@@ -1083,19 +1084,20 @@
   function textOf(s, ev) { return fill(s, ev.text); }
   function fill(s, str) {
     var p = prisonOf(s);
-    var nm = s.name || DEFAULT_NAME;
-    // 室友叫的暱稱「椅哥」：自己取名就用名字最後一個字＋哥（小明 → 明哥）
-    var nick = nm === DEFAULT_NAME ? '椅哥' : Array.from(nm).slice(-1)[0] + '哥';
+    var nm = s.name || DEFAULT_NAME, isDef = nm === DEFAULT_NAME, I = G.I18N;
+    if (isDef && I) nm = I.defaultName(); // 其他語言的預設名字（例如英文 Ayi）
+    // 室友叫的暱稱「椅哥」：自己取名就用名字最後一個字＋哥（小明 → 明哥）；其他語言照字典的規則
+    var nick = I ? I.nick(nm, isDef) : isDef ? '椅哥' : Array.from(nm).slice(-1)[0] + '哥';
     return String(str || '').replace(/阿椅|\{name\}|椅哥|\{nick\}/g, function (m) { return m === '阿椅' || m === '{name}' ? nm : nick; }).replace(/\{paroleLast\}/g, s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s))
       .replace(/\{paroleFallback\}/g, function () { return Math.max(5, (s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)) - CFG.BOSS_LOSE_PENALTY); }).replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s))
       .replace(/\{farmRate\}/g, s.tr ? farmRate(s) : '').replace(/\{farmLast\}/g, s.tr ? s.tr.lastRate : '')
       .replace(/\{prison\}/g, p ? p.name : '')
-      .replace(/\{broker\}/g, (s.debt && D.characters[s.debt.from] ? D.characters[s.debt.from].name : (brokerOf(s) ? D.characters[brokerOf(s)].name : '中間人')))
+      .replace(/\{broker\}/g, (s.debt && D.characters[s.debt.from] ? D.characters[s.debt.from].name : (brokerOf(s) ? D.characters[brokerOf(s)].name : _T('中間人'))))
       .replace(/\{debt\}/g, s.debt ? s.debt.amt : 0)
       .replace(/\{(facA|facB|leaderA|leaderB|mySide|rival)\}/g, function (all, k) {
         var key = k === 'facA' || k === 'leaderA' ? 'a' : k === 'facB' || k === 'leaderB' ? 'b' : k === 'mySide' ? (facOf(s) && facOf(s).side) : facRivalKey(s);
         var fd = facDef(s, key);
-        if (!fd) return k === 'mySide' ? '你這邊' : '對面';
+        if (!fd) return k === 'mySide' ? _T('你這邊') : _T('對面');
         return k.indexOf('leader') === 0 ? D.characters[fd.leader].name : fd.name;
       });
   }
@@ -1113,9 +1115,9 @@
 
   function choose(s, idx) {
     var ev = currentEvent(s);
-    if (!ev) throw new Error('沒有進行中的事件');
+    if (!ev) throw new Error(_T('沒有進行中的事件'));
     var c = ev.choices[idx];
-    if (!c || !checkReq(s, c.req).ok) throw new Error('這個選項不能選');
+    if (!c || !checkReq(s, c.req).ok) throw new Error(_T('這個選項不能選'));
     s.seen[ev.id] = s.month;
     var resText = fill(s, c.result); // 先換好文字（還債後債主就清掉了）
     if (c.duel) { // 嘴砲對決：先打完，結果出來再繼續
@@ -1128,24 +1130,24 @@
     if (c.setFlag) [].concat(c.setFlag).forEach(function (f) { s.flags[f] = true; });
     if (c.setWorkshop) {
       s.workshop = c.setWorkshop;
-      addLog(s, '分配到' + D.workshops[c.setWorkshop].name + '。');
+      addLog(s, _T('分配到') + D.workshops[c.setWorkshop].name + '。');
     }
     if (c.chain) s.queue.push({ id: c.chain.id, at: s.month + (c.chain.after || 1) });
     if (c.parole === 'submit') {
       s.parole.at = s.month + CFG.PAROLE_REVIEW;
       s.parole.tries++;
-      addLog(s, '提報假釋（第 ' + s.parole.tries + ' 次），' + CFG.PAROLE_REVIEW + ' 個月後出結果。');
+      addLog(s, _T('提報假釋（第 ') + s.parole.tries + _T(' 次），') + CFG.PAROLE_REVIEW + _T(' 個月後出結果。'));
     } else if (c.parole === 'wait') {
       s.parole.next = s.month + CFG.PAROLE_WAIT;
     }
     if (c.transfer === 'farm_apply') {
       s.tr.apply = s.month + 1;
-      addLog(s, '送出外役監申請，下個月公布遴選結果。');
+      addLog(s, _T('送出外役監申請，下個月公布遴選結果。'));
     } else if (c.transfer === 'farm_skip') {
       s.tr.farmNext = s.month + CFG.FARM_RETRY;
     } else if (c.transfer === 'back') {
       s.tr.next = { to: 'main', at: s.month + 1, why: 'back' };
-      addLog(s, '申請移回原監，下個月出發。');
+      addLog(s, _T('申請移回原監，下個月出發。'));
     } else if (c.transfer === 'stay') {
       s.tr.backAsk = s.month + 6;
     } else if (c.transfer === 'farm_roll') {
@@ -1194,7 +1196,7 @@
     var rate = s.parole.lastRate;
     if (ok) {
       s.parole.passed = true;
-      addLog(s, '假釋審查通過！' + (rate != null ? '（通過率 ' + rate + '%）' : ''));
+      addLog(s, _T('假釋審查通過！') + (rate != null ? _T('（通過率 ') + rate + '%）' : ''));
       var away = s.prison && s.prison !== 'main';
       // 出監前夕（原監才有）排在通過之後，確保一定看得到
       if (!away && !s.iso && findEvent('real_last_night') && s.seen.real_last_night == null) insertNext(s, 'real_last_night');
@@ -1202,7 +1204,7 @@
     } else {
       s.parole.next = s.month + CFG.PAROLE_RETRY;
       s.flags.parole_failed = true;
-      addLog(s, '假釋被駁回。' + (rate != null ? '（通過率 ' + rate + '%）' : ''));
+      addLog(s, _T('假釋被駁回。') + (rate != null ? _T('（通過率 ') + rate + '%）' : ''));
       // 駁回文字依提報次數換版本（第 1 次、第 2 次、第 3 次以後）
       var fails = ['parole_fail', 'parole_fail_2', 'parole_fail_3'];
       var fid = fails[Math.min(fails.length, Math.max(1, s.parole.tries)) - 1];
@@ -1217,7 +1219,7 @@
       insertNext(s, 'tr_to_farm');
     } else {
       s.tr.farmNext = s.month + CFG.FARM_RETRY;
-      addLog(s, '外役監遴選沒過。');
+      addLog(s, _T('外役監遴選沒過。'));
       insertNext(s, 'tr_farm_fail');
     }
   }
@@ -1289,7 +1291,7 @@
   }
   function startDuel(s, oppId, ctx) {
     var o = D.duelOpponents[oppId];
-    if (!o) throw new Error('沒有這個對手：' + oppId);
+    if (!o) throw new Error(_T('沒有這個對手：') + oppId);
     var hp = duelHp(s, o), cool = Math.round(CFG.DUEL_COOL + s.stats.mood * CFG.DUEL_COOL_PER_MOOD);
     if (s.buffs && s.buffs.intel && (o.boss || o.hpFrom)) { cool += 15; s.buffs.intel = false; } // 黑市買的內線消息：只在審查／遴選面談用
     if (o.who === '@feud') cool += traitMod(s, 'feudCool'); // 和事佬特質
@@ -1321,9 +1323,9 @@
   }
   function duelPlay(s, i) {
     var d = s.duel;
-    if (s.phase !== 'duel' || !d) throw new Error('沒有進行中的對決');
+    if (s.phase !== 'duel' || !d) throw new Error(_T('沒有進行中的對決'));
     var id = d.hand[i];
-    if (!id) throw new Error('沒有這張牌');
+    if (!id) throw new Error(_T('沒有這張牌'));
     var o = D.duelOpponents[d.opp], st = D.duelStances[d.stance], c = D.duelCards[id];
     d.hand.splice(i, 1);
     d.discard.push(id);
@@ -1343,8 +1345,8 @@
     }
     if (mul === 0) { r.backfire = CFG.DUEL_BACKFIRE; d.cool = Math.max(0, d.cool - r.backfire); }
     if (id === 'trash' && st.riskTrash && !s.out) { s.m.risk += st.riskTrash; r.risk = st.riskTrash; }
-    r.label = c.block ? '擋下一句' : mul === 0 ? '反效果！' : mul >= 1.5 ? '超有效！' : mul >= 1 ? '有效' : '沒什麼用';
-    if (r.repeat) r.label += '（同一套說法，委員聽膩了）';
+    r.label = c.block ? _T('擋下一句') : mul === 0 ? _T('反效果！') : mul >= 1.5 ? _T('超有效！') : mul >= 1 ? _T('有效') : _T('沒什麼用');
+    if (r.repeat) r.label += _T('（同一套說法，委員聽膩了）');
     if (d.hp <= 0) return endDuel(s, true, r, 'win');
     if (o.rage && !d.rage && d.hp <= d.hpMax / 2) { d.rage = true; r.rage = o.rage.line; }
     if (d.cool > 0) {
@@ -1388,7 +1390,7 @@
     if (c.duel.special === 'feud') deltas = mergeDeltas(deltas, facResolve(s, win ? 'mediateWin' : 'mediateLose'));
     if (c.duel.special === 'raid') deltas = mergeDeltas(deltas, raidResolve(s, win ? 'duelWin' : 'duelLose'));
     if (c.duel.special === 'debt') deltas = mergeDeltas(deltas, debtResolve(s, win ? 'duelWin' : 'duelLose'));
-    addLog(s, '嘴砲對決' + (win ? '勝利' : '落敗') + '：' + o.name);
+    addLog(s, _T('嘴砲對決') + (win ? _T('勝利') : _T('落敗')) + '：' + o.name);
     s.duel = null;
     s.phase = 'events';
     r.done = true;
@@ -1424,11 +1426,11 @@
   /* 違規被抓的原因：挑這個月風險裡占最多的那一項 */
   function violationWhy(s) {
     var parts = [
-      [s.m.talks * CFG.RISK_PER_TALK, '聊天聊太多，被主管盯上'],
-      [s.m.risk, '摸魚或私下的小動作被看到'],
-      [(s.heat || 0) * CFG.HEAT_RISK, '風聲太大，主管特別注意你'],
-      [mouthRisk(s), '嘴太賤，跟人起口角'],
-      [CFG.RISK_BASE + traitMod(s, 'risk'), '內務沒整理好，被抓小毛病']
+      [s.m.talks * CFG.RISK_PER_TALK, _T('聊天聊太多，被主管盯上')],
+      [s.m.risk, _T('摸魚或私下的小動作被看到')],
+      [(s.heat || 0) * CFG.HEAT_RISK, _T('風聲太大，主管特別注意你')],
+      [mouthRisk(s), _T('嘴太賤，跟人起口角')],
+      [CFG.RISK_BASE + traitMod(s, 'risk'), _T('內務沒整理好，被抓小毛病')]
     ];
     parts.sort(function (a, b) { return b[0] - a[0]; });
     return parts[0][1];
@@ -1461,7 +1463,7 @@
       s.gradePts -= CFG.GRADE_NEED[s.grade];
       s.grade--;
       rep.promoted = true;
-      addLog(s, '累進處遇升上' + GRADE_NAME[s.grade] + '！');
+      addLog(s, _T('累進處遇升上') + GRADE_NAME[s.grade] + '！');
     }
     if (s.grade === 1) s.gradePts = Math.min(s.gradePts, 99);
     rep.grade = s.grade;
@@ -1477,7 +1479,7 @@
       var endBefore = sentenceEnd(s);
       s.reducedDays += red;
       rep.reduced = red;
-      if (sentenceEnd(s) < endBefore) addLog(s, '累積縮短刑期滿一個月，刑期少一個月！');
+      if (sentenceEnd(s) < endBefore) addLog(s, _T('累積縮短刑期滿一個月，刑期少一個月！'));
     }
     rep.sentenceEnd = sentenceEnd(s);
 
@@ -1495,7 +1497,7 @@
       s.sickNext = true;
       s.sickCount++;
       rep.sick = true;
-      addLog(s, (s.stats.stamina <= 0 ? '體力' : '心情') + '歸零，下個月要進病舍。');
+      addLog(s, (s.stats.stamina <= 0 ? _T('體力') : _T('心情')) + _T('歸零，下個月要進病舍。'));
     }
 
     if (s.shopLock > 0 && !rep.violation) s.shopLock--;
@@ -1522,12 +1524,12 @@
       rep.scandal = true;
       s.out.scandals++;
       rep.scandalFx = applyFx(s, { fans: -12, mood: -8 }, {});
-      addLog(s, '直播翻車了（第 ' + s.out.scandals + ' 次）。');
+      addLog(s, _T('直播翻車了（第 ') + s.out.scandals + _T(' 次）。'));
       var limit = s.out.type === 'parole' ? 2 : 3;
       if (s.out.scandals >= limit) {
         s.flags.revoked = true;
         rep.revoked = true;
-        addLog(s, s.out.type === 'parole' ? '保護管束期間屢次出包，假釋被撤銷。' : '翻車太多次，沒有人再相信你。');
+        addLog(s, s.out.type === 'parole' ? _T('保護管束期間屢次出包，假釋被撤銷。') : _T('翻車太多次，沒有人再相信你。'));
       }
     }
     rep.decay = applyFx(s, { stamina: CFG.DECAY.stamina, mood: CFG.DECAY.mood, fans: CFG.OUT_FANS_DECAY }, {});
@@ -1535,7 +1537,7 @@
       s.sickNext = true;
       s.sickCount++;
       rep.sick = true;
-      addLog(s, (s.stats.stamina <= 0 ? '體力' : '心情') + '歸零，下個月要躺一個月。');
+      addLog(s, (s.stats.stamina <= 0 ? _T('體力') : _T('心情')) + _T('歸零，下個月要躺一個月。'));
     }
     rep.newAch = checkAchievements(s);
     s.report = rep;
@@ -1662,7 +1664,7 @@
     s.tr.next = null;
     s.flags['been_' + to] = true;
     if (why === 'kicked') s.flags.farm_kicked = true;
-    addLog(s, '移監：' + (D.prisons[from] ? D.prisons[from].short : from) + ' → ' + (D.prisons[to] ? D.prisons[to].name : to) +
+    addLog(s, _T('移監：') + (D.prisons[from] ? D.prisons[from].short : from) + ' → ' + (D.prisons[to] ? D.prisons[to].name : to) +
       '（' + (REASON_NAME[why] || why) + '）');
   }
 
@@ -1695,7 +1697,7 @@
     s.shopLock = 0;
     s.queue = [];
     s.flags['released_' + type] = true;
-    addLog(s, type === 'parole' ? '假釋出獄！接下來是保護管束期間。' : '刑期期滿，出獄。');
+    addLog(s, type === 'parole' ? _T('假釋出獄！接下來是保護管束期間。') : _T('刑期期滿，出獄。'));
   }
 
   /* ───── 結局判定（依序檢查，先符合先拿） ───── */
@@ -1720,7 +1722,7 @@
     s.ending = decideEnding(s);
     s.phase = 'ending';
     var e = (D.endings || []).filter(function (x) { return x.id === s.ending; })[0];
-    addLog(s, '結局：' + (e ? e.name : s.ending));
+    addLog(s, _T('結局：') + (e ? e.name : s.ending));
     return s.ending;
   }
 
@@ -1753,7 +1755,7 @@
   }
 
   function nextMonth(s) {
-    if (s.phase !== 'summary') throw new Error('還沒結算');
+    if (s.phase !== 'summary') throw new Error(_T('還沒結算'));
     if (s.out) {
       if (s.flags.revoked || s.out.n >= CFG.OUT_MONTHS) { finish(s); return; }
       s.month++;
@@ -1769,10 +1771,10 @@
   /* ───── 合作社 ───── */
   function buy(s, id) {
     var it = D.items[id];
-    if (!it) return { ok: false, reason: '沒有這個商品' };
-    if (s.shopLock > 0) return { ok: false, reason: '違規中，暫停使用合作社' };
-    if (s.money < it.price) return { ok: false, reason: '保管金不足' };
-    if (!s.out && (s.m.spent || 0) + it.price > CFG.SHOP_CAP) return { ok: false, reason: '這個月合作社額度用完了（每月 ' + CFG.SHOP_CAP + ' 元）' };
+    if (!it) return { ok: false, reason: _T('沒有這個商品') };
+    if (s.shopLock > 0) return { ok: false, reason: _T('違規中，暫停使用合作社') };
+    if (s.money < it.price) return { ok: false, reason: _T('保管金不足') };
+    if (!s.out && (s.m.spent || 0) + it.price > CFG.SHOP_CAP) return { ok: false, reason: _T('這個月合作社額度用完了（每月 ') + CFG.SHOP_CAP + _T(' 元）') };
     s.money -= it.price;
     s.m.spent = (s.m.spent || 0) + it.price;
     s.items[id] = (s.items[id] || 0) + 1;
@@ -1781,9 +1783,9 @@
 
   function useItem(s, id) {
     var it = D.items[id];
-    if (!it || !(s.items[id] > 0)) return { ok: false, reason: '沒有這個道具' };
-    if (s.shopLock > 0) return { ok: false, reason: '違規中，暫停使用自費物品' };
-    if (!s.out && (s.m.used || 0) >= CFG.USE_CAP) return { ok: false, reason: '這個月吃夠了，留著下個月（每月 ' + CFG.USE_CAP + ' 次）' };
+    if (!it || !(s.items[id] > 0)) return { ok: false, reason: _T('沒有這個道具') };
+    if (s.shopLock > 0) return { ok: false, reason: _T('違規中，暫停使用自費物品') };
+    if (!s.out && (s.m.used || 0) >= CFG.USE_CAP) return { ok: false, reason: _T('這個月吃夠了，留著下個月（每月 ') + CFG.USE_CAP + _T(' 次）') };
     s.m.used = (s.m.used || 0) + 1;
     s.items[id]--;
     var d = applyFx(s, it.fx, {});

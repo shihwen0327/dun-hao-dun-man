@@ -1,3 +1,4 @@
+var _T = (typeof window !== 'undefined' ? window : globalThis)._T || function (s) { return s; }; // 多國語言（js/i18n.js）
 /*
  * 存檔：localStorage
  *   dhdm_auto        自動存檔
@@ -117,11 +118,11 @@
   };
 
   function migrate(state) {
-    if (!state || typeof state !== 'object') throw new Error('存檔內容損毀');
+    if (!state || typeof state !== 'object') throw new Error(_T('存檔內容損毀'));
     var v = state.v || 1;
-    if (v > VERSION) throw new Error('這份存檔來自較新版本的遊戲（v' + v + '），請先更新遊戲');
+    if (v > VERSION) throw new Error(_T('這份存檔來自較新版本的遊戲（v') + v + _T('），請先更新遊戲'));
     while (v < VERSION) {
-      if (!MIGRATIONS[v]) throw new Error('無法升級 v' + v + ' 的存檔');
+      if (!MIGRATIONS[v]) throw new Error(_T('無法升級 v') + v + _T(' 的存檔'));
       state = MIGRATIONS[v](state);
       v++;
       state.v = v;
@@ -174,10 +175,10 @@
   function importCode(code) {
     code = String(code || '').replace(/\s+/g, '');
     var parts = code.split('.');
-    if (parts.length !== 3 || parts[0].indexOf(CODE_HEAD) !== 0) throw new Error('存檔碼格式不對');
-    if (hash(parts[1]) !== parts[2]) throw new Error('存檔碼不完整或被改過（檢查碼不符）');
+    if (parts.length !== 3 || parts[0].indexOf(CODE_HEAD) !== 0) throw new Error(_T('存檔碼格式不對'));
+    if (hash(parts[1]) !== parts[2]) throw new Error(_T('存檔碼不完整或被改過（檢查碼不符）'));
     var state;
-    try { state = JSON.parse(b64decode(parts[1])); } catch (e) { throw new Error('存檔碼內容無法讀取'); }
+    try { state = JSON.parse(b64decode(parts[1])); } catch (e) { throw new Error(_T('存檔碼內容無法讀取')); }
     return migrate(state);
   }
 
