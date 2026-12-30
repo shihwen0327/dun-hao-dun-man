@@ -23,7 +23,7 @@
   var D = (G.GAME_DATA = G.GAME_DATA || {});
 
   D.traits = [
-    { id: 'ego', name: '自尊心爆表', desc: '嘴砲 +10、人際 −5。冠軍的嘴，關不住。', fx: { mouth: 10, social: -5 } },
+    { id: 'ego', name: '自尊心爆表', desc: '嘴砲 +10、人際 −5。冠軍的嘴，關不住（嘴越賤越容易被記違規，進階玩家用）。', fx: { mouth: 10, social: -5 } },
     { id: 'hands', name: '職業級手速', desc: '每次作業多拿 20 元。摺紙袋也有 APM。', fx: {}, mods: { workPay: 20 } },
     { id: 'mama', name: '媽媽的孩子', desc: '心情 +5，會客和回信多一半。', fx: { mood: 5 }, mods: { visitMul: 1.5 } },
     { id: 'reader', name: '書蟲覺醒', desc: '教化 +15、嘴砲 −10。進來才發現自己會看書。', fx: { edu: 15, mouth: -10 }, unlock: { runs: 1 } },

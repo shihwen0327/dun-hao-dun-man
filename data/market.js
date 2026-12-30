@@ -11,7 +11,7 @@
  *   fx     其他效果（同事件 fx）
  *   heat   增加多少風聲
  *   req    條件（同事件 req）
- *   buff   'intel'＝下一場嘴砲對決冷靜 +15
+ *   buff   'intel'＝下一場假釋審查或外役監面談，冷靜 +15（一般對決不會用掉）
  *   loan   借貸：{ amt: 要還幾包, months: 幾個月內還 }；'repay'＝還清
  */
 (function (G) {
@@ -26,7 +26,7 @@
       { id: 'notes', group: 'buy', name: '手抄讀書筆記', icon: '📒', noodle: -3, fx: { edu: 6 }, heat: 4,
         desc: '前一手主人考過技術士證照。重點都畫好了。' },
       { id: 'intel', group: 'buy', name: '內線消息', icon: '👂', noodle: -2, fx: { mood: 1 }, heat: 5, buff: 'intel',
-        desc: '誰最近心情差、誰怕什麼。下一場嘴砲對決冷靜 +15。' },
+        desc: '委員們最近在意什麼、怕聽到什麼。下一場假釋審查或外役監面談，冷靜 +15。' },
       { id: 'stamps', group: 'buy', name: '託人寄信', icon: '✉️', noodle: -1, fx: { fans: 4 }, heat: 3,
         desc: '多寄一封給粉絲。郵差是誰，大家都不說。' },
       { id: 'errand', group: 'job', name: '幫人跑腿傳話', icon: '🏃', noodle: 2, fx: { stamina: -3, social: 1 }, heat: 8,
@@ -78,6 +78,22 @@
           lose: { fx: { mood: -5 }, result: '{broker}聽完你的長篇大論，點點頭：「講得很好，利息再加兩包。」' } } },
       { text: '「再寬限一下啦……」', debt: 'stall', fx: { mood: -3 },
         result: '{broker}嘆了口氣：「再兩個月，多兩包。」\n他沒有生氣，但那個笑容少了一點溫度。' }
+    ]
+  });
+
+  // 賠償被害人：把存下來的錢花在有意義的地方（假釋審查會看犯後態度）
+  E.push({
+    id: 'pay_victims', who: 'guard', chapter: [2, 3], month: [8, 999], weight: 9, repeat: true, cooldown: 5,
+    req: { money: { gte: 300 } },
+    title: '被害人求償',
+    text: '教誨師拿來一封信：當年那場「抽獎直播」，有粉絲到現在還在等那台根本不存在的顯示卡。\n「你的保管金有一些。要不要先還一點？審查委員會看犯後態度。」',
+    choices: [
+      { text: '先匯 300 元', fx: { money: -300, restitute: 300, fans: 1, edu: 1 },
+        result: '匯款單上寫著「第一期」。\n你突然覺得，這比任何一次抽獎都像真的。' },
+      { text: '一口氣匯 1,000 元', req: { money: { gte: 1000 } }, fx: { money: -1000, restitute: 1000, fans: 3, edu: 2, mood: 2 },
+        result: '對方回了一封信，只有一行：「顯示卡不用了，你好好的就好。」\n你把信折好，收進棉被底下。' },
+      { text: '「等我出去紅了再說。」', fx: { mouth: 1, edu: -1 },
+        result: '教誨師在你的資料上寫了一行字。\n你沒看到寫什麼，但你知道不是稱讚。' }
     ]
   });
 

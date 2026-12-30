@@ -185,13 +185,13 @@
     { text: '坐著聽雨，讓自己安靜一下', fx: { mood: 3, edu: 2 }, result: '雨停前你沒有說話，世界也沒有因此關台。' },
     { text: '打趣說這裡終於沒人搶插座', req: { stat: { mouth: { gte: 55 } } }, fx: { mood: 3, mouth: 2, social: -2 }, result: '旁邊的人笑了，主管提醒你小聲一點。' }
   ] });
-  E.push({ id: 'far_3', who: 'sys', prisons: ['far'], chapter: [2, 3], title: '沒人認識你', text: '放風時有人問你以前做什麼。\n你說了名字，對方只點點頭：「喔，沒聽過。」', choices: [
+  E.push({ id: 'far_3', who: 'sys', prisons: ['far'], chapter: [2, 3], title: '沒人認識你', text: '放封時有人問你以前做什麼。\n你說了名字，對方只點點頭：「喔，沒聽過。」', choices: [
     { text: '笑著說這樣比較輕鬆', fx: { mood: 3, edu: 2 }, result: '沒有人等你表演。你第一次覺得這不算壞事。' },
     { text: '講一點以前的事，不急著證明', fx: { social: 3, mood: 2 }, result: '他聽完說有趣，接著聊起自己的家鄉。' },
     { text: '「那你今天有機會認識傳奇。」', req: { stat: { mouth: { gte: 55 } } }, fx: { mood: 4, mouth: 2, social: -2 }, result: '他說先看你會不會收衣服。傳奇暫時排到後面。' }
   ] });
 
-  E.push({ id: 'st_1', who: 'sys', prisons: ['strict'], repeat: true, cooldown: 4, chapter: [2, 3], title: '安靜的放風', text: '嚴管區放風時間很短，大家各走各的。\n你剛想開口，主管的視線就落過來。', choices: [
+  E.push({ id: 'st_1', who: 'sys', prisons: ['strict'], repeat: true, cooldown: 4, chapter: [2, 3], title: '安靜的放封', text: '嚴管區放封時間很短，大家各走各的。\n你剛想開口，主管的視線就落過來。', choices: [
     { text: '照規定走完，留點體力', fx: { stamina: 2, edu: 2, mood: -2 }, result: '時間到了就回舍房。你的嘴比腳早一步回去。' },
     { text: '跟旁邊的人點頭打招呼', fx: { social: 2, mood: 2, risk: 3 }, result: '沒說話也算有交流。你把這招記下來。' },
     { text: '大聲說這裡安靜到能聽見主管眨眼', req: { stat: { mouth: { gte: 65 } } }, fx: { mood: 4, mouth: 2, risk: 8 }, result: '主管看著你。你突然很清楚自己眨眼的聲音。' }

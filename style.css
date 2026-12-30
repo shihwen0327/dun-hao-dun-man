@@ -228,10 +228,11 @@ textarea { width: 100%; margin-top: 8px; background: #11131a; color: var(--text)
 .gal.got { opacity: 1; border-color: var(--accent); }
 .gal small { display: block; font-size: .75rem; }
 
-#toast { position: fixed; left: 50%; top: 70px; transform: translateX(-50%) translateY(-10px); background: #000; color: #fff;
+/* 提示：淡出後元素會被移除 */
+.toast { position: fixed; left: 50%; top: 70px; transform: translateX(-50%) translateY(-10px); background: #000; color: #fff;
   border: 1px solid var(--accent); padding: 6px 14px; border-radius: 20px; font-size: .85rem; opacity: 0; pointer-events: none;
   transition: opacity .2s, transform .2s; z-index: 30; max-width: 90vw; text-align: center; }
-#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 @media (max-width: 380px) {
   body { font-size: 14px; }
@@ -304,3 +305,72 @@ textarea { width: 100%; margin-top: 8px; background: #11131a; color: var(--text)
 .dcard.tired small { color: #f0a060; }
 .name-row { display: block; margin: 8px 0; font-weight: bold; }
 .name-row input { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; font-size: 18px; border-radius: 8px; border: 2px solid #e8b931; background: #1d2230; color: #fff; box-sizing: border-box; }
+
+/* ───── 試玩回報修正 ───── */
+/* 對話框：按鈕列釘在底部，上面的文字自己捲 */
+#dialog { display: flex; flex-direction: column; }
+#dialog > * { flex-shrink: 0; }
+.dlg-foot { position: sticky; bottom: -8px; z-index: 2; margin: auto -10px -8px; padding: 6px 10px 8px; background: var(--panel);
+  border-top: 1px solid var(--line); box-shadow: 0 -6px 10px -6px rgba(0, 0, 0, .6); }
+#dialog > .dlg-foot { margin-top: auto; }
+#dialog > :not(.dlg-foot) + .dlg-foot { margin-top: auto; }
+.dlg-foot .row-btns, .dlg-foot .choices { margin-top: 0; }
+#dialog .dlg-foot .btn.wide { margin-top: 0; }
+#dialog .dlg-foot .row-btns + .btn.wide { margin-top: 6px; }
+.dlg-foot .note { margin: 0 0 4px; }
+.modal .dlg-foot { bottom: calc(-16px - env(safe-area-inset-bottom)); margin: 10px -14px calc(-16px - env(safe-area-inset-bottom));
+  padding: 8px 14px calc(16px + env(safe-area-inset-bottom)); }
+.modal .dlg-foot.row-btns { justify-content: flex-end; }
+
+/* 名詞小辭典 */
+.gl { text-decoration: underline dotted; text-decoration-color: var(--accent); text-underline-offset: 3px; cursor: help; }
+.gl:focus-visible { outline: 2px solid var(--accent); border-radius: 2px; }
+.gl-pop { position: fixed; z-index: 40; background: #0d0f14; color: var(--text); border: 2px solid var(--accent); border-radius: 8px;
+  padding: 6px 10px; font-size: .85rem; line-height: 1.45; box-shadow: 0 4px 14px rgba(0, 0, 0, .6); }
+.gl-pop b { display: block; color: var(--accent); font-size: .8rem; }
+
+/* 第一次玩到的提示卡 */
+.tip { background: #1f2a1f; border: 1px solid #3f6b46; border-left: 4px solid var(--good); border-radius: 6px; padding: 4px 8px; margin: 4px 0;
+  font-size: .82rem; color: #d8f0dc; }
+
+/* 嘴砲對決：你出招／他回嘴分開 */
+.duel-log { padding: 0; background: none; }
+.dmove { border-radius: 6px; padding: 4px 8px; margin: 4px 0; font-size: .85rem; border-left: 4px solid; }
+.dmove p { margin: 1px 0; }
+.dmove-h { display: block; font-size: .75rem; letter-spacing: .05em; }
+.dmove.me { background: #18261d; border-color: var(--good); }
+.dmove.me .dmove-h { color: var(--good); }
+.dmove.them { background: #2b1a1a; border-color: var(--bad); }
+.dmove.them .dmove-h { color: var(--bad); }
+.dmark { position: absolute; right: 6px; top: 5px; font-size: .9rem; line-height: 1; }
+.dcard.hit { border-color: #c9a514; }
+.dcard.miss { border-color: #7a3434; }
+.dcard.miss .dmark { color: var(--bad); font-weight: 700; }
+.dcoach { font-size: .74rem; }
+
+/* 快轉／結算：成就、警告 */
+.ach-box { background: linear-gradient(135deg, #3a3012, #262934); border: 2px solid var(--accent); border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
+.ach-box > b { color: var(--accent); display: block; }
+.ach-box > small { display: block; font-size: .78rem; }
+.ach-names { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 3px; }
+.ach-names span { background: #11131a; border-radius: 10px; padding: 0 8px; font-size: .82rem; }
+.ach-names small { margin-left: 4px; font-size: .7rem; }
+.warn-line { color: var(--bad); font-weight: 700; background: #2f1c1c; border-radius: 6px; padding: 3px 8px; margin: 4px 0; font-size: .88rem; }
+
+/* 熄燈一句話、結局 */
+.quip { font-size: .95rem; margin: 4px 0 6px; }
+.end-why { font-size: .9rem; color: var(--text); background: #11131a; border-radius: 6px; padding: 5px 8px; margin: 6px 0 0; text-align: left; }
+.end-hint { font-size: .85rem; color: #c9b8ff; margin: 6px 0; }
+
+/* 開局特質：先選再入監 */
+.choice.pick.on { background: #3a3420; box-shadow: 0 0 0 2px var(--accent), 0 3px 0 #000; }
+.choice.pick.on b::before { content: '✔ '; color: var(--accent); }
+
+/* 違規率說明、結局尾聲 */
+#hud-risk { border: 1px solid var(--line); }
+.risk-row { display: block; font-size: .8rem; margin-top: 3px; }
+.risk-row i { font-style: normal; font-weight: 700; display: inline-block; min-width: 3.6em; }
+.epilogue { background: #11131a; border-left: 3px solid var(--accent); border-radius: 6px; padding: 4px 10px; margin: 6px 0; font-size: .9rem; }
+.epilogue p { margin: .4em 0; }
+.end-money { font-size: .9rem; }
+#dialog.big.tall { --dlg-big: clamp(250px, 74vh, 600px); }

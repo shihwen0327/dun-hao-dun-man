@@ -76,16 +76,16 @@
   });
   E.push({
     id: 'l_visit_ken', who: 'ken', chapter: [2, 3], kind: 'visit',
-    title: '復出企劃進度會', text: 'Ken 哥帶著一本厚厚的企劃來會客，封面寫「回歸倒數」。\n你翻開，第一頁只有「這個有流量」。',
+    title: '復出企劃進度會', text: 'Ken 哥帶著一疊企劃來會客。東西遞不進來，他就隔著玻璃一頁一頁貼給你看。\n第一頁：「回歸倒數」。第二頁：「這個有流量」。你拿著話筒，他拿著膠帶。',
     choices: [
-      { text: '認真談復出內容和界線', fx: { plan: 7, edu: 3, mood: -2, fans: 2 }, result: 'Ken 哥把「流量」兩字圈起來，旁邊補註：「也要有內容。」' },
-      { text: '先問粉絲現在想看什麼', fx: { plan: 5, fans: 5, social: 2, stamina: -2 }, result: 'Ken 哥說會去整理回饋。這次他沒先提標題。' },
-      { text: '「企劃書要先有封面，我才有手感。」', req: { stat: { mouth: { gte: 60 } } }, fx: { plan: 3, mood: 5, mouth: 2, edu: -2 }, result: 'Ken 哥當場記下：「封面梗，這個有流量。」' }
+      { text: '認真談復出內容和界線', fx: { plan: 7, edu: 3, mood: -2, fans: 2 }, result: '貼到第七頁，三十分鐘到，話筒「喀」一聲斷了。\nKen 哥在玻璃外把「流量」兩字圈起來，用嘴型補了一句：「也要有內容。」' },
+      { text: '先問粉絲現在想看什麼', fx: { plan: 5, fans: 5, social: 2, stamina: -2 }, result: 'Ken 哥說會去整理回饋。這次他沒先貼標題頁。\n第七頁還沒貼上，三十分鐘到，電話斷了。' },
+      { text: '「企劃書要先有封面，我才有手感。」', req: { stat: { mouth: { gte: 60 } } }, fx: { plan: 3, mood: 5, mouth: 2, edu: -2 }, result: 'Ken 哥把封面貼回玻璃上，正要開口——三十分鐘到，話筒斷線。\n你看他的嘴型，大概是：「封面梗，這個有流量。」' }
     ]
   });
   E.push({
     id: 'l_visit_fan', who: 'fan', chapter: [2, 3], kind: 'visit',
-    title: '椅子腿本人', text: '椅子腿第一次來會客，手上拿著一張手繪小卡。\n他本人比你想像中安靜，卡片倒是畫了三個你。',
+    title: '椅子腿本人', text: '椅子腿第一次來會客，隔著玻璃舉起一張手繪小卡——東西遞不進來，只能看。\n他本人比你想像中安靜，卡片倒是畫了三個你。',
     choices: [
       { text: '謝謝他一直記得你', fx: { fans: 6, mood: 5, mouth: -2, social: 2 }, result: '他說：「我不是只等你打贏，也等你把日子過好。」' },
       { text: '和他聊以前的比賽', fx: { fans: 5, mood: 3, plan: 3, stamina: -2 }, result: '你講到最後，發現自己最想念的是隊友，不是舞台燈。' },

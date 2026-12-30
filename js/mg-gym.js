@@ -3,13 +3,16 @@
   'use strict';
   var SHOTS = 6;
   var MAKE_LINES = ['空心！', '這球我閉眼都進。', '冠軍手感回來了。', '主管好像有偷看。'];
-  var MISS_LINES = ['打鐵。', '跟當年那場決賽一樣。', '球被風吹走了（室內）。', '你的自尊心比籃框還大。'];
+  var MISS_LINES = ['打鐵。', '跟當年那場決賽一樣。', '球被風吹走了（室內）。', '籃框今天比較害羞。', '差一點點，再一球！'];
+  var plays = 0; // 這次開遊戲玩了幾次：第一次力道條跑比較慢
 
   G.Minigames.register('gym', {
     title: '運動場投籃',
-    intro: '力道條會來回跑，跑到綠色區時按「投籃」（電腦可按空白鍵）。\n一共 ' + SHOTS + ' 球，進越多體力和心情加越多。\n每進一球，綠色區會變窄、力道條會變快。',
-    duration: 20,
+    intro: '黃色力道條會來回跑，跑到綠色區時按「投籃」（電腦可按空白鍵）。\n一共 ' + SHOTS + ' 球，進越多體力和心情加越多。\n一開始很慢，每進一球綠色區會變窄、力道條會變快。',
+    duration: 25,
+    goal: { great: 4, ok: 2, unit: '球', label: '投進' },
     start: function (root, api) {
+      plays++;
       root.innerHTML =
         '<style>' +
         '.mg-gym-court{position:relative;height:200px;border-radius:12px;background:linear-gradient(#5f8f54,#7fb06e);overflow:hidden}' +
@@ -35,9 +38,12 @@
       var $ = function (sel) { return root.querySelector(sel); };
       var ball = $('.mg-gym-ball'), say = $('.mg-gym-say'), zone = $('.mg-gym-zone'), mark = $('.mg-gym-mark');
       var btn = $('.mg-gym-shoot');
-      var pos = 0, dirv = 1, speed = 0.85; // 力道條位置 0~1、每秒移動量
-      var zc = 0.5, zh = 0.13; // 綠區中心與半寬
-      var made = 0, taken = 0, busy = false, raf = 0, last = 0, stopped = false, timers = [];
+      // 力道條位置 0~1、每秒移動量：第一次玩起步更慢，之後逐球加速
+      var baseSpeed = plays === 1 ? 0.5 : 0.62;
+      var pos = 0, dirv = 1, speed = baseSpeed;
+      var zc = 0.5, zh = 0.15; // 綠區中心與半寬
+      var made = 0, taken = 0, streak = 0, busy = false, queued = false, raf = 0, last = 0, stopped = false, timers = [];
+      var LOCK_MS = 400; // 球出手後多久可以投下一球（球還在飛時按的那一下會先記著，時間到自動投）
 
       function newZone() {
         zc = 0.22 + api.rand() * 0.56;
@@ -51,53 +57,81 @@
         if (stopped) return;
         var dt = last ? Math.min(0.05, (t - last) / 1000) : 0;
         last = t;
-        if (!busy) {
-          pos += dirv * speed * dt;
-          if (pos > 1) { pos = 1; dirv = -1; }
-          if (pos < 0) { pos = 0; dirv = 1; }
-          mark.style.left = (pos * 100) + '%';
-        }
+        // 球在飛的時候力道條也繼續跑，讓你可以先瞄下一球
+        pos += dirv * speed * dt;
+        if (pos > 1) { pos = 1; dirv = -1; }
+        if (pos < 0) { pos = 0; dirv = 1; }
+        mark.style.left = (pos * 100) + '%';
         raf = requestAnimationFrame(loop);
       }
 
+      function resetBall() {
+        ball.style.transition = 'none';
+        ball.style.transform = '';
+        void ball.offsetWidth;
+        ball.style.transition = '';
+      }
+
       function shoot() {
-        if (busy || stopped || taken >= SHOTS) return;
+        if (stopped || taken >= SHOTS) return;
+        if (busy) { queued = true; btn.textContent = '🏀 下一球準備中…'; return; } // 記住這一下，不讓按鍵白按
         busy = true;
+        queued = false;
+        btn.textContent = '🏀 投籃';
         taken++;
+        resetBall();
         var dist = Math.abs(pos - zc);
         var inZone = dist <= zh;
         if (inZone) {
           made++;
+          streak++;
           ball.style.transform = 'translate(0,-122px) scale(.7)';
           say.textContent = pick(MAKE_LINES);
           say.style.color = '#5fd08a';
-          zh = Math.max(0.055, zh - 0.017);
-          speed = Math.min(1.7, speed + 0.15);
+          zh = Math.max(0.065, zh - 0.015);
+          speed = Math.min(1.45, speed + 0.13);
+          api.progress(made);
+          if (made === 4) api.pop('達標！再進都是賺的');
+          else if (made === 2) api.pop('及格了！衝 4 球');
+          else if (streak >= 2) api.pop('連進 ' + streak + ' 球！🔥');
         } else {
+          streak = 0;
           var side = pos < zc ? -1 : 1;
           ball.style.transform = 'translate(' + (side * 70) + 'px,-110px) scale(.75)';
           say.textContent = pick(MISS_LINES);
           say.style.color = '#ff6b6b';
+          speed = Math.max(baseSpeed, speed - 0.05); // 沒進就稍微放慢，給你喘口氣
         }
         say.style.opacity = 1;
         $('.mg-gym-score').textContent = '進球 ' + made + ' / ' + SHOTS;
         $('.mg-gym-left').textContent = '剩 ' + (SHOTS - taken) + ' 球';
+        if (taken >= SHOTS) {
+          // 最後一球：讓動畫播完再結算
+          later(function () { api.finish({ count: made, text: result() }); }, 850);
+          return;
+        }
+        newZone(); // 下一球的綠區馬上出現
+        var shotNo = taken;
         later(function () {
-          ball.style.transition = 'none';
-          ball.style.transform = '';
-          void ball.offsetWidth;
-          ball.style.transition = '';
-          say.style.opacity = 0;
-          if (taken >= SHOTS) { api.finish(made / SHOTS, result()); return; }
-          newZone();
+          if (stopped) return;
           busy = false;
+          if (queued) shoot();
+        }, LOCK_MS);
+        later(function () {
+          if (taken !== shotNo) return; // 已經投了下一球，別把新球收回來
+          resetBall();
+          say.style.opacity = 0;
         }, 850);
       }
 
-      function result() {
+      // 結算文字：照實際投了幾球來寫（時間到沒投完也說得通）
+      // how：'' = 六球投完、'time' = 時間到、'early' = 提早結束
+      function result(how) {
+        var head = taken >= SHOTS ? '' : how === 'early' ? '提早收工！' : how === 'time' ? '時間到！' : '';
+        if (taken === 0) return head + '一球都還沒投。下次看到黃條進綠區就按「投籃」。';
         if (made === SHOTS) return SHOTS + ' 投全進！旁邊的人以為你在拍廣告。';
-        if (made === 0) return SHOTS + ' 投 0 進。籃框表示：你誰？';
-        return '投了 ' + taken + ' 球，進 ' + made + ' 球。';
+        if (made === 0) return head + '投了 ' + taken + ' 球、進 0 球。籃框表示：下次再約。';
+        return head + '投了 ' + taken + ' 球、進 ' + made + ' 球。';
       }
 
       function onKey(e) {
@@ -110,8 +144,8 @@
       raf = requestAnimationFrame(loop);
 
       return {
-        // 時間到：沒投完的球算沒進
-        timeUp: function () { return { score: made / SHOTS, text: result() + (taken < SHOTS ? '（還有 ' + (SHOTS - taken) + ' 球沒投，算沒進）' : '') }; },
+        // 時間到（或提早結束）：照進球數算，分數由框架照 goal 換算
+        timeUp: function (info) { return { count: made, text: result(info && info.early ? 'early' : 'time') }; },
         stop: function () {
           stopped = true;
           cancelAnimationFrame(raf);

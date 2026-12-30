@@ -11,7 +11,7 @@
  *   cooldown  可重複事件的冷卻月數
  *   chainOnly true＝只能被前一個事件「連鎖」帶出來，不會被隨機抽到
  *   pre       true＝月初強制事件（在排行動之前發生）
- *   req       出現條件：{ workshop, flag, notFlag, stat: { mouth: { gte: 60 } }, money: { gte } }
+ *   req       出現條件：{ workshop, flag, notFlag, stat: { mouth: { gte: 60 } }, money: { gte }, grade: { lte: 3 }（三級以上） }
  *   choices   選項陣列：
  *     text      選項文字
  *     req       選項條件（同上，另可用 item: 'noodle'）；不符合會變灰並顯示原因
@@ -33,26 +33,26 @@
   E.push({
     id: 'intake', who: 'guard', chapter: [1], month: [1, 1], pre: true,
     title: '新收調查：冠軍你會什麼？',
-    text: '主管翻著你的資料：「職業欄寫『電競選手、實況主、意見領袖』……意見領袖？」\n你：「就是很多人聽我的意見。」\n主管：「很好。那你去聽聽工場的意見。選一個。」',
+    text: '主管翻著你的資料：「職業欄寫『電競選手、實況主、意見領袖』……意見領袖？」\n你：「就是很多人聽我的意見。」\n主管遞來一張表：「很好。那你先填工場志願。」',
     choices: [
-      { text: '摺紙袋工場：「手速是我的專業。」', setWorkshop: 'bag', fx: { mouth: 2 },
-        result: '你的 APM 一分鐘三百，紙袋一分鐘三個。專業跟專業之間，有一道很深的鴻溝。' },
-      { text: '食品工場：「我開台吃過一百種泡麵，我懂吃。」', setWorkshop: 'food', fx: { mood: 3 },
-        result: '主管：「我們是做鳳梨酥。」你：「那我也懂。」主管：「你不懂。」' },
-      { text: '洗衣工場：「我想洗心革面，從洗衣服開始。」', setWorkshop: 'laundry', fx: { edu: 3, mouth: -2 },
-        result: '主管愣了一下，在資料上寫：「態度尚可」。這是你入監後的第一個好評。' }
+      { text: '志願填摺紙袋工場：「手速是我的專業。」', setWorkshop: 'bag', fx: { mouth: 2 },
+        result: '主管：「志願是參考用的。」最後還是分到摺紙袋。\n你的 APM 一分鐘三百，紙袋一分鐘三個。專業跟專業之間，有一道很深的鴻溝。' },
+      { text: '志願填食品工場：「我開台吃過一百種泡麵，我懂吃。」', setWorkshop: 'food', fx: { mood: 3 },
+        result: '主管：「志願是參考用的。」你剛好被分到食品工場。\n主管：「我們是做鳳梨酥。」你：「那我也懂。」主管：「你不懂。」' },
+      { text: '志願填洗衣工場：「我想洗心革面，從洗衣服開始。」', setWorkshop: 'laundry', fx: { edu: 3, mouth: -2 },
+        result: '主管：「志願是參考用的。」但他在資料上補了一句：「態度尚可」。\n你被分到洗衣工場。這是你入監後的第一個好評。' }
     ]
   });
 
   E.push({
     id: 'lao_1', who: 'lao', chapter: [1], month: [1, 3], weight: 30,
     title: '房長的三條規矩',
-    text: '老董躺在下鋪，眼睛都沒睜開：\n「新來的，這間三條規矩。一，廁所照排班。二，電視我說了算。三，不要讓我聽到『你知道我是誰嗎』。」',
+    text: '老董躺在下鋪，眼睛都沒睜開：\n「新來的同學，這間三條規矩。一，廁所照排班。二，電視我說了算。三，不要讓我聽到『你知道我是誰嗎』。」',
     choices: [
       { text: '「你知道我是誰嗎？」', req: { stat: { mouth: { gte: 60 } } },
         fx: { mood: 6, mouth: 3, social: -3, risk: 5, aff: { lao: -10 } }, setFlag: 'lao_bad',
         chain: { id: 'lao_2', after: 3 },
-        result: '老董沉默三秒：「知道，你是 3 號床。」\n全房笑翻。你也笑了，但笑得比較小聲。' },
+        result: '老董沉默三秒：「知道，你是 2187。」\n全房笑翻。你也笑了，但笑得比較小聲。' },
       { text: '乖乖點頭，主動去刷廁所', fx: { stamina: -5, social: 3, mouth: -2, aff: { lao: 8 } },
         chain: { id: 'lao_2', after: 3 },
         result: '老董睜開一隻眼：「嗯，手腳還算俐落。」\n你刷著馬桶想：世界冠軍的手，原來也能拿來做這個。' },
@@ -221,7 +221,7 @@
   E.push({
     id: 'rollcall', who: 'guard', chapter: [1, 2, 3], repeat: true, cooldown: 2, weight: 12,
     title: '點名',
-    text: '主管：「3 號床！」',
+    text: '主管：「2187！」\n在這裡，你的名字是四個數字。',
     choices: [
       { text: '「有！」', fx: { edu: 1 },
         result: '平凡，正確，無聊。這就是監所生活的節奏。' },
@@ -233,7 +233,7 @@
   });
 
   E.push({
-    id: 'tv', who: 'lao', chapter: [1, 2, 3], repeat: true, cooldown: 2, weight: 10,
+    id: 'tv', who: 'lao', chapter: [1, 2, 3], repeat: true, cooldown: 6, weight: 8, req: { grade: { lte: 3 } }, // 三級以上舍房才有電視
     title: '搶遙控器',
     text: '晚間電視時間。體育台在轉播國際電競賽，你的前隊伍正在打八強。\n老董：「看八點檔。」',
     choices: [

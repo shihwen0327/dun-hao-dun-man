@@ -3,7 +3,9 @@
  * 只依賴 GAME_DATA（map / characters）與 Art（js/art.js）。不碰 Engine / UI / Save。
  *
  * 用法：
- *   var w = World.create(canvas, { joystick: el, onInteract: fn(target), onNear: fn(target|null) });
+ *   var w = World.create(canvas, { joystick: el, onInteract: fn(target), onNear: fn(target|null), isUsable: fn(prop) });
+ *   isUsable（可省略）：這個時段能不能用這個物件，決定頭上要不要畫小圖示；沒給就照 Engine 目前的作息表判斷。
+ *   換區域／作業／潛行／玩家重置時一定會先 onNear(null) 再重新偵測，UI 的互動按鈕不會卡在舊目標。
  *   w.start();
  * target：{ kind: 'prop', prop, label } 或 { kind: 'npc', id, label }
  *
@@ -200,7 +202,9 @@
     var keys = {};
     var joy = { active: false, id: null, vx: 0, vy: 0 };
     var floats = [];
-    var nearTarget = null, nearKey = '';
+    // nearKey 一開始給一個不可能的值：新地圖第一次偵測一定會通知 UI（避免沿用上一張地圖的按鈕文字）
+    var nearTarget = null, nearKey = '\u0000';
+    var focus = null; // 玩家點過的人／物件：走到了互動目標就是它，直到用搖桿走動或點別的地方
     var workshop = null;
     var cam = { x: 0, y: 0, snap: true };
     var view = { cssW: 0, cssH: 0, dpr: 1, zoom: 1 };
@@ -250,9 +254,32 @@
       if (castRay(n.x, n.y - 8, Math.atan2(dy + 8, dx), d) < d - 2) return -1;
       return d / R;
     }
+    var SHIELD_MAX = 8;      // 開局保護最多撐幾秒（避免一直站在主管面前也不會被抓）
+    var SHIELD_NEAR = 4;     // 主管 4 格內、臉朝你這邊也算「被盯著」
+    /* 開局時有沒有主管正看著你，或就在旁邊朝著你 */
+    function threatened() {
+      return watchers().some(function (n) {
+        if (seesPoint(n, player.x, player.y - 8) >= 0) return true;
+        var dx = player.x - n.x, dy = player.y - n.y, d = Math.sqrt(dx * dx + dy * dy);
+        if (d > SHIELD_NEAR * T) return false;
+        var diff = Math.atan2(dy, dx) - (n.look != null ? n.look : DIR_ANG[n.dir]);
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        if (Math.abs(diff) > Math.PI / 2) return false;
+        return castRay(n.x, n.y - 8, Math.atan2(dy, dx), d) >= d - 2; // 中間有牆或工作台擋著就不算
+      });
+    }
     function updateStealth(dt) {
       if (!stealth || locked) return;
-      if (stealth.grace > 0) { stealth.grace -= dt; return; } // 剛接任務，給一點時間反應
+      // 剛接任務時主管可能就站在旁邊：先保護到你離開他的視線，離開後再給 1.5 秒反應時間
+      if (stealth.shield) {
+        stealth.shieldT += dt;
+        if (stealth.shieldT < SHIELD_MAX && threatened()) return;
+        stealth.shield = false;
+        stealth.grace = 1.5;
+        return;
+      }
+      if (stealth.grace > 0) { stealth.grace -= dt; return; } // 離開掩護後，給一點時間反應
       var seenBy = null, best = 2;
       watchers().forEach(function (n) {
         var k = seesPoint(n, player.x, player.y - 8);
@@ -359,9 +386,95 @@
       if (t.kind === 'npc') { var n = npcById(t.id); return n ? { x: n.x, y: n.y - 20 } : { x: 0, y: 0 }; }
       return { x: (t.prop.x + t.prop.w / 2) * T, y: (t.prop.y + t.prop.h / 2) * T };
     }
+    // 物件畫在格子上方的高度（px）：點擊判定和頭上小圖示都要讓開
+    var OVERHANG = { hoop: 18, pullup: 16 };
+    function propOverhang(p) { return OVERHANG[p.type] || 0; }
+
+    // ---------- 可互動地點的小圖示（這個時段能做的才顯示） ----------
+    var ACTS = (M === D.mapOut ? D.actionsOut : D.actions) || D.actions || {};
+    var SHOP_ICON = '🛒';
+    var iconT = -1, iconList = [];
+    var motionMq = null;
+    try { motionMq = G.matchMedia ? G.matchMedia('(prefers-reduced-motion: reduce)') : null; } catch (e) { motionMq = null; }
+    function reducedMotion() { return !!(motionMq && motionMq.matches); }
+    // 這個時段能不能用：UI 可以傳 opts.isUsable(prop)；沒傳就照目前的作息表判斷
+    function usableNow(p) {
+      if (typeof opts.isUsable === 'function') { try { return !!opts.isUsable(p); } catch (e) { return true; } }
+      if (p.shop) return true;
+      var E = G.Engine, s = null;
+      try { s = G.UI && G.UI._state ? G.UI._state() : null; } catch (e) { s = null; }
+      if (!s || !E) return true;
+      if (s.phase && s.phase !== 'plan') return false;
+      var acts = E.actionsOf ? E.actionsOf(s) : ACTS;
+      if (acts && !acts[p.act]) return false;
+      var slot = E.slotNow ? E.slotNow(s) : null;
+      return !slot || !slot.acts || slot.acts.indexOf(p.act) >= 0;
+    }
+    function propIcon(p) {
+      if (p.shop) return SHOP_ICON;
+      var a = p.act && ACTS[p.act];
+      return a && a.icon ? a.icon : '';
+    }
+    function spotIcons() {
+      if (iconT >= 0 && time - iconT < 0.3) return iconList;
+      iconT = time;
+      iconList = [];
+      interactables.forEach(function (p) {
+        if (!p.act && !p.shop) return; // 純說明（電視、公告欄）不放圖示
+        var ic = propIcon(p);
+        if (ic && usableNow(p)) iconList.push({ p: p, icon: ic });
+      });
+      return iconList;
+    }
+    function drawSpotIcons(cx, cy, vw, vh) {
+      var list = spotIcons();
+      if (!list.length) return;
+      var still = reducedMotion();
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '13px ' + FONT;
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i].p;
+        if (nearTarget && nearTarget.kind === 'prop' && nearTarget.prop === p) continue; // 已經有 ▼ 了
+        var mx = (p.x + p.w / 2) * T, my = p.y * T - propOverhang(p) - 10;
+        if (mx < cx - 20 || mx > cx + vw + 20 || my < cy - 20 || my > cy + vh + 20) continue;
+        if (!still) my += Math.sin(time * 2.2 + i * 1.3) * 1.8;
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = 'rgba(20,24,34,0.9)';
+        ctx.beginPath();
+        ctx.arc(mx, my, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = '#fff';
+        ctx.fillText(list[i].icon, mx, my + 0.5);
+      }
+      ctx.restore();
+    }
+
     var NPC_NEAR = 48;   // 人物 1.5 格內優先
     var PROP_EDGE = 32;  // 物件要比人「明顯更近」才會贏（物件量邊緣、人量中心，兩者不公平）
+    var FOCUS_REACH = NEAR_DIST + 12; // 點過的目標在這個距離內就鎖定它
+    // 目標還在不在目前的地圖／區域（換區、移監、出獄後，舊目標要作廢）
+    function targetValid(t) {
+      if (!t) return false;
+      if (t.kind === 'npc') return !!npcById(t.id);
+      return interactables.indexOf(t.prop) >= 0;
+    }
+    function emitNear(t) {
+      if (opts.onNear) { try { opts.onNear(t); } catch (e) { console.error(e); } }
+    }
+    // 換地圖／區域／作業／潛行時：清掉舊的互動目標、先通知 UI 清空，再重新找一次
+    function resetNear() {
+      focus = null;
+      nearTarget = null;
+      nearKey = '';
+      iconT = -1;
+      emitNear(null);
+      computeNear();
+    }
     function computeNear() {
+      if (focus && !targetValid(focus)) focus = null;
       var best = null, bd = NEAR_DIST;
       interactables.forEach(function (p) {
         // onWall 物件（掛在牆上的公告欄）：矩形就是牆那排，量到矩形即可
@@ -376,15 +489,24 @@
       });
       // 室友就在旁邊時優先跟人互動；物件只有明顯更近才搶走
       if (bestN && best && bd + PROP_EDGE < nd) bestN = null;
-      var key = bestN ? 'npc:' + bestN.id : best ? 'prop:' + best.id : '';
+      var pick = bestN ? npcTarget(bestN) : best ? propTarget(best) : null;
+      // 點過的目標：走過去的路上、或走到了，互動目標都是它（不會被旁邊的工作台搶走）
+      if (focus) {
+        var walking = path && path.target && targetKey(path.target) === targetKey(focus);
+        if (walking || targetDist(focus) <= FOCUS_REACH) pick = focus;
+      }
+      var key = targetKey(pick);
       if (key !== nearKey) {
         nearKey = key;
-        nearTarget = bestN ? npcTarget(bestN) : best ? propTarget(best) : null;
-        if (opts.onNear) { try { opts.onNear(nearTarget); } catch (e) { console.error(e); } }
+        nearTarget = pick;
+        emitNear(nearTarget);
+      } else if (!nearTarget !== !pick) {
+        nearTarget = pick; // 保險：key 一樣但目標被清掉了，補回來（不重複通知）
       }
     }
     function fireInteract(t) {
       if (locked || !t) return;
+      if (!targetValid(t)) { resetNear(); return; } // 目標已經不在這張地圖／這一區
       var c = targetCenter(t);
       player.dir = dirFrom(c.x - player.x, c.y - player.y, player.dir);
       player.walking = false;
@@ -413,42 +535,70 @@
     }
     function pathToNpc(n, target) {
       var tx = Math.floor(n.x / T), ty = Math.floor(n.y / T);
-      var goals = goalsAroundRect(tx, ty, 1, 1);
-      if (!goals.length) { var w = nearestWalkable(tx, ty, 2); if (w) goals = [w]; }
-      return startPathTo(goals, target);
+      // 他站的格子和四周 8 格，能走的都可以當終點（站在門口、走到一半時也找得到路）
+      var goals = [], dx, dy;
+      for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) if (!isBlocked(tx + dx, ty + dy)) goals.push([tx + dx, ty + dy]);
+      if (goals.length && startPathTo(goals, target)) return true;
+      var w = nearestWalkable(tx, ty, 3);
+      return w ? startPathTo([w], target) : false;
     }
     function hitTest(wx, wy) {
       // NPC 優先（範圍含頭和頭上的名牌：腳上方 0～64px）
       var best = null, bd = 1e9;
       npcs.forEach(function (n) {
-        if (Math.abs(wx - n.x) <= 20 && wy >= n.y - 64 && wy <= n.y + 6) {
+        if (Math.abs(wx - n.x) <= 22 && wy >= n.y - 66 && wy <= n.y + 10) {
           var d = Math.abs(wx - n.x) + Math.abs(wy - (n.y - 28));
           if (d < bd) { bd = d; best = npcTarget(n); }
         }
       });
       if (best) return best;
-      for (var i = 0; i < interactables.length; i++) {
-        var p = interactables[i];
-        if (wx >= p.x * T - 4 && wx <= (p.x + p.w) * T + 4 && wy >= p.y * T - 4 && wy <= (p.y + p.h) * T + 4) return propTarget(p);
+      // 物件：範圍含畫在格子上方的部分（籃板、單槓），手指點偏一點也算
+      var bp = null, pd = 1e9, i, p, d;
+      for (i = 0; i < interactables.length; i++) {
+        p = interactables[i];
+        var top = p.y * T - 6 - propOverhang(p);
+        if (wx >= p.x * T - 6 && wx <= (p.x + p.w) * T + 6 && wy >= top && wy <= (p.y + p.h) * T + 6) {
+          d = distToRect(wx, wy, p.x * T, p.y * T, p.w * T, p.h * T);
+          if (d < pd) { pd = d; bp = p; }
+        }
+      }
+      if (bp) return propTarget(bp);
+      // 點到牆上（掛在牆上的裝飾、籃框後面的牆）：算給貼著那面牆、最近的物件
+      if (ch(Math.floor(wx / T), Math.floor(wy / T)) === '#') {
+        for (i = 0; i < interactables.length; i++) {
+          p = interactables[i];
+          d = distToRect(wx, wy, p.x * T, p.y * T, p.w * T, p.h * T);
+          if (d <= T * 0.9 && d < pd) { pd = d; bp = p; }
+        }
+        if (bp) return propTarget(bp);
       }
       return null;
+    }
+    // 走到人／物件旁邊（target 會在走到時互動）
+    function walkTo(t) {
+      path = null;
+      if (t.kind === 'npc') { var n = npcById(t.id); return n ? pathToNpc(n, t) : false; }
+      var p = t.prop;
+      return startPathTo(goalsAroundRect(p.x, p.y, p.w, p.h), t);
     }
     function onTap(wx, wy) {
       var hit = hitTest(wx, wy);
       tapMark = { x: wx, y: wy, t: 0.6 };
       if (hit) {
-        if (targetDist(hit) <= NEAR_DIST) { path = null; fireInteract(hit); return; }
-        if (hit.kind === 'npc') { path = null; pathToNpc(npcById(hit.id), hit); return; }
-        var p = hit.prop;
-        path = null;
-        startPathTo(goalsAroundRect(p.x, p.y, p.w, p.h), hit);
+        focus = hit; // 鎖定：走到了互動目標就是它
+        if (hit.kind === 'npc') { var hn = npcById(hit.id); if (hn && hn.id !== 'guard') hn.hold = Math.max(hn.hold, 4); } // 被點的人先停下來等你
+        if (targetDist(hit) <= NEAR_DIST) { path = null; computeNear(); fireInteract(hit); return; }
+        walkTo(hit);
+        computeNear();
         return;
       }
+      focus = null; // 點別的地方就解除鎖定
       var tx = Math.floor(wx / T), ty = Math.floor(wy / T);
       var g = nearestWalkable(tx, ty, 3);
-      if (!g) return;
+      if (!g) { computeNear(); return; }
       path = null;
       startPathTo([g], null);
+      computeNear();
     }
     function cancelPath() { path = null; }
 
@@ -804,6 +954,7 @@
       var moved = 0;
       if (!locked && (ix || iy)) {
         path = null;
+        focus = null; // 自己用搖桿／方向鍵走動：解除點選的鎖定
         player.dir = dirFrom(ix, iy, player.dir);
         moved = moveBy(ix * spd, iy * spd);
       } else if ((!locked || escort) && path) {
@@ -903,7 +1054,8 @@
       if (n.alert > 0) n.alert -= dt;
       // 玩家點了他、或走到 2 格內：停下來轉頭看你（主管照樣巡邏）
       if (n.id !== 'guard') {
-        var tapped = path && path.target && path.target.kind === 'npc' && path.target.id === n.id;
+        var tapped = (path && path.target && path.target.kind === 'npc' && path.target.id === n.id) ||
+          (focus && focus.kind === 'npc' && focus.id === n.id && pd < T * 3);
         if (tapped || pd < T * 2) {
           n.hold = Math.max(n.hold, 2.5);
           if (pd > 1) n.dir = dirFrom(pdx, pdy, n.dir);
@@ -989,7 +1141,7 @@
       path = null;
       applyArea(e.cfg);
       placeAtSpawn();
-      computeNear();
+      resetNear();
       if (e.done) { try { e.done(); } catch (err) { console.error(err); } }
     }
 
@@ -1056,6 +1208,9 @@
         }
       }
 
+      // 可互動地點的小圖示（這個時段能做的；畫在名牌和泡泡底下）
+      if (!escort) drawSpotIcons(cx, cy, vw, vh);
+
       // NPC 名牌與對話泡泡
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1073,10 +1228,10 @@
       }
 
       // 互動目標提示（跳動的 ▼）
-      if (nearTarget && !locked) {
+      var nn = nearTarget && nearTarget.kind === 'npc' ? npcById(nearTarget.id) : null;
+      if (nearTarget && !locked && (nearTarget.kind !== 'npc' || nn)) {
         var p, mx, my;
         if (nearTarget.kind === 'npc') {
-          var nn = npcById(nearTarget.id);
           mx = nn.x; my = nn.y - 70;
           if (nn.bubble) my = nn.y - 56; // 有泡泡時放名牌旁邊避免重疊
           if (nn.bubble) mx = nn.x + 26;
@@ -1264,33 +1419,40 @@
       },
       isLocked: function () { return locked; },
       /* 設定活動區域：cfg = { rooms: ['cell'], spawn: {x,y}, npcs: [...] }，teleport=true 直接把人放到定點 */
-      setArea: function (cfg, teleport) { applyArea(cfg); if (teleport !== false) placeAtSpawn(); computeNear(); },
+      setArea: function (cfg, teleport) { applyArea(cfg); if (teleport !== false) placeAtSpawn(); resetNear(); },
       /* 主管帶隊走到下一個區域，走到了才換成新區域，然後呼叫 done */
       escortTo: function (cfg, done) {
         if (escort) finishEscort();
         var rects = roomsToRects(cfg.rooms);
         var stx = Math.floor(player.x / T), sty = Math.floor(player.y / T);
         var already = rects.some(function (r) { return stx >= r.x && stx < r.x + r.w && sty >= r.y && sty < r.y + r.h; });
-        if (already || !cfg.spawn) { applyArea(cfg); computeNear(); if (done) done(); return; }
+        if (already || !cfg.spawn) { applyArea(cfg); resetNear(); if (done) done(); return; }
         escort = { done: done, cfg: cfg };
-        nearTarget = null;
+        // 帶隊途中沒有互動目標：連 key 一起清掉並通知 UI（不然到了新區域，同名目標不會再通知，按鈕會卡住）
+        focus = null; nearTarget = null; nearKey = ''; iconT = -1;
+        emitNear(null);
         if (!startPathTo([[cfg.spawn.x, cfg.spawn.y]], null)) { finishEscort(); return; }
         // 畫面在背景時動畫會變慢：最多等 6 秒就直接到
         escort.timer = setTimeout(finishEscort, 6000);
       },
       isEscorting: function () { return !!escort; },
       resetPlayer: function () {
-        if (area && area.spawn) { placeAtSpawn(); path = null; keys = {}; clampCam(true); computeNear(); return; }
+        if (area && area.spawn) { placeAtSpawn(); path = null; keys = {}; clampCam(true); resetNear(); return; }
         player.x = spawnX; player.y = spawnY; player.dir = 'down'; player.walking = false;
         path = null; keys = {};
         clampCam(true);
-        computeNear();
+        resetNear();
       },
       interact: function () {
         if (locked) return;
-        path = null;
         computeNear();
-        if (nearTarget) fireInteract(nearTarget);
+        var t = nearTarget;
+        if (!t) { path = null; return; }
+        if (!targetValid(t)) { path = null; resetNear(); return; } // 目標已經不在這一區：清掉，不做任何事
+        // 點過但還沒走到：繼續走過去，走到了會自動互動
+        if (t === focus && targetDist(t) > FOCUS_REACH) { if (!walkTo(t)) { focus = null; computeNear(); } return; }
+        path = null;
+        fireInteract(t);
       },
       floatText: function (text, color) {
         // 疊加：找一個沒人用的層
@@ -1304,12 +1466,15 @@
         if (id === workshop) return;
         workshop = id || null;
         if (view.cssW) { buildStatic(); if (!running) draw(); }
+        resetNear();
       },
       getNear: function () { return nearTarget; },
       setStealth: function (cfg) {
-        if (!cfg) { stealth = null; npcs.forEach(function (n) { n.alert = 0; }); return; }
+        if (!cfg) { stealth = null; npcs.forEach(function (n) { n.alert = 0; }); resetNear(); return; }
         stealth = { range: cfg.range || SIGHT.range, angle: cfg.angle || SIGHT.angle, meterTime: cfg.meterTime || 1.4, meterMul: cfg.meterMul || 1,
-          target: cfg.target, onCaught: cfg.onCaught, onMeter: cfg.onMeter, meter: 0, seen: false, caught: false, grace: 1.5 };
+          target: cfg.target, onCaught: cfg.onCaught, onMeter: cfg.onMeter, meter: 0, seen: false, caught: false, grace: 1.5,
+          shield: true, shieldT: 0 };
+        resetNear();
       },
       getStealth: function () { return stealth; },
       resize: resize,
@@ -1331,7 +1496,9 @@
         if (ro) ro.disconnect(); else window.removeEventListener('resize', resize);
       },
       // 除錯／測試用
-      _debug: { seesPoint: seesPoint, watchers: watchers, player: player, npcs: npcs, cam: cam, view: view, isBlocked: isBlocked, findPath: findPath, getPath: function () { return path; }, tap: onTap }
+      _debug: { seesPoint: seesPoint, watchers: watchers, player: player, npcs: npcs, cam: cam, view: view, isBlocked: isBlocked, findPath: findPath, getPath: function () { return path; }, tap: onTap,
+        getFocus: function () { return focus; }, nearKey: function () { return nearKey; }, icons: function () { iconT = -1; return spotIcons().map(function (i) { return i.p.id + i.icon; }); },
+        hitTest: hitTest }
     };
     return api;
   }

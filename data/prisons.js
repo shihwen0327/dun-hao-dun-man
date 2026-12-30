@@ -1,5 +1,5 @@
 /*
- * 監獄與作息（全部虛構的監所；作息參考一般監所「白天作業、傍晚戶外活動、晚上回舍房」的節奏，詳見 docs/research.md）
+ * 監獄與作息（全部虛構的監所；作息參考一般監所「6:00 起床點名、8:00 進工場、12:00 工場用餐午休、13:30 開工、約 17:00 收封回舍房」的節奏，詳見 docs/research.md）
  *
  * schedule：每個月的 4 個時段，依序是上午、下午、放封、晚上
  *   area  這個時段只能待的區域（areas 裡的代號）
@@ -15,27 +15,27 @@
   var D = (G.GAME_DATA = G.GAME_DATA || {});
 
   var STD = [
-    { id: 'am', name: '上午', time: '08:00–11:30', area: 'factory', acts: ['work', 'slack', 'talk', 'deal'], def: 'work', talkRisk: 4 },
-    { id: 'pm', name: '下午', time: '13:00–16:30', area: 'factory', acts: ['work', 'slack', 'talk', 'deal'], def: 'work', talkRisk: 4 },
-    { id: 'out', name: '放封', time: '16:30–17:30', area: 'yard', acts: ['gym', 'talk', 'rest', 'deal'], def: 'rest' },
-    { id: 'night', name: '晚上', time: '18:00–21:00', area: 'cell', acts: ['letter', 'study', 'plan', 'talk', 'sleep', 'deal'], def: 'sleep' }
+    { id: 'am', name: '上午', time: '08:00–12:00', area: 'factory', acts: ['work', 'slack', 'talk', 'deal'], def: 'work', talkRisk: 4 },
+    { id: 'pm', name: '下午', time: '13:30–15:30', area: 'factory', acts: ['work', 'slack', 'talk', 'deal'], def: 'work', talkRisk: 4 },
+    { id: 'out', name: '放封', time: '15:30–16:30', area: 'yard', acts: ['gym', 'talk', 'rest', 'deal'], def: 'rest' },
+    { id: 'night', name: '晚上', time: '17:00–21:00', area: 'cell', acts: ['letter', 'study', 'plan', 'talk', 'sleep', 'deal'], def: 'sleep' }
   ];
   var STRICT = [
-    { id: 'am', name: '上午', time: '08:00–11:30', area: 'cell', acts: ['work', 'slack', 'deal'], def: 'work', dealRisk: 4 },
-    { id: 'pm', name: '下午', time: '13:00–16:30', area: 'cell', acts: ['work', 'slack', 'deal'], def: 'work', dealRisk: 4 },
-    { id: 'out', name: '放封', time: '16:30–17:00', area: 'yard', acts: ['gym', 'rest'], def: 'rest' },
-    { id: 'night', name: '晚上', time: '18:00–21:00', area: 'cell', acts: ['letter', 'study', 'plan', 'talk', 'sleep', 'deal'], def: 'sleep' }
+    { id: 'am', name: '上午', time: '08:00–12:00', area: 'cell', acts: ['work', 'slack', 'deal'], def: 'work', dealRisk: 4 },
+    { id: 'pm', name: '下午', time: '13:30–16:00', area: 'cell', acts: ['work', 'slack', 'deal'], def: 'work', dealRisk: 4 },
+    { id: 'out', name: '放封', time: '16:00–16:30', area: 'yard', acts: ['gym', 'rest'], def: 'rest' },
+    { id: 'night', name: '晚上', time: '17:00–21:00', area: 'cell', acts: ['letter', 'study', 'plan', 'talk', 'sleep', 'deal'], def: 'sleep' }
   ];
   var FARM = [
-    { id: 'am', name: '上午', time: '07:30–11:30', area: 'field', acts: ['work', 'slack', 'talk', 'deal'], def: 'work', talkRisk: 2 },
-    { id: 'pm', name: '下午', time: '13:00–17:00', area: 'field', acts: ['work', 'slack', 'talk', 'deal'], def: 'work', talkRisk: 2 },
+    { id: 'am', name: '上午', time: '07:30–12:00', area: 'field', acts: ['work', 'slack', 'talk', 'deal'], def: 'work', talkRisk: 2 },
+    { id: 'pm', name: '下午', time: '13:30–17:00', area: 'field', acts: ['work', 'slack', 'talk', 'deal'], def: 'work', talkRisk: 2 },
     { id: 'out', name: '自由活動', time: '17:00–18:30', area: 'grounds', acts: ['gym', 'talk', 'rest', 'plan', 'deal'], def: 'rest' },
     { id: 'night', name: '晚上', time: '18:30–21:30', area: 'dorm', acts: ['letter', 'study', 'plan', 'talk', 'sleep', 'deal'], def: 'sleep' }
   ];
   // 違規舍：那個月只有 2 個時段，一個人關在房裡
   D.isoSchedule = [
     { id: 'iso1', name: '白天', time: '整天', area: 'iso', acts: ['sleep', 'study'], def: 'sleep' },
-    { id: 'iso2', name: '晚上', time: '18:00–21:00', area: 'iso', acts: ['sleep', 'study', 'letter'], def: 'sleep' }
+    { id: 'iso2', name: '晚上', time: '17:00–21:00', area: 'iso', acts: ['sleep', 'study', 'letter'], def: 'sleep' }
   ];
 
   // 主管：patrol 是巡邏路線（格子座標）；有巡邏路線的主管在地圖上會畫出視線範圍

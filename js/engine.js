@@ -35,7 +35,7 @@
     FANS_DECAY_WITH_PLAN: -1, // 企劃 ≥ 50 時
     GRADE_NEED: { 4: 36, 3: 48, 2: 60 }, // 從該級升上去需要的分數
     RISK_BASE: 3,
-    RISK_PER_MOUTH: 0.15,
+    RISK_PER_MOUTH: 0.1, // 嘴砲每點 +0.1% 違規機率（嘴砲 90 ≈ +9%）
     RISK_PER_TALK: 3,
     RISK_MAX: 60,
     SICK_RESET: 40,
@@ -81,6 +81,8 @@
     FF_STOP_VIOL: 2, // 快轉中被記到 2 次違規就停下來
     COACH_KAI: 60, // 教練結局：小凱好感門檻
     COACH_FANS: 30, // 教練結局：戰隊邀請路線的粉絲門檻
+    BOSS_LOSE_PENALTY: 20, // 假釋魔王打輸：改照書面通過率 −20% 擲骰
+    RESTITUTE_PER: 250, RESTITUTE_MAX: 12, // 賠償被害人：每 250 元假釋通過率 +1%，最多 +12%
     FORGOT_FANS: 25, FORGOT_LETTERS: 3, // 被遺忘的人：粉絲少、幾乎沒寫信、媽媽也沒撐
     KEY_EVENTS_EXTRA: 30, // 關鍵月份多一個事件的機率（%）：事件集中在親手玩的月份
     CHAPTERS: [
@@ -93,7 +95,7 @@
 
   var LABELS = {
     stamina: '體力', mood: '心情', social: '人際', edu: '教化', mouth: '嘴砲', fans: '粉絲',
-    money: '保管金', plan: '企劃', risk: '違規風險', viol: '違規', work: '作業分', heat: '風聲'
+    money: '保管金', plan: '企劃', risk: '違規風險', viol: '違規', work: '作業分', heat: '風聲', restitute: '已賠償'
   };
   var REASON_NAME = { far: '超額收容機動移監', viol: '違規太多移嚴管', farm: '入選外役監', back: '移回原監', kicked: '外役監違規退回' };
   var GRADE_NAME = { 4: '第四級', 3: '第三級', 2: '第二級', 1: '第一級' };
@@ -298,6 +300,7 @@
       for (var ck in req.count) {
         var cr = req.count[ck], cv = (s.counts && s.counts[ck]) || 0;
         if (cr.gte != null && cv < cr.gte) return { ok: false, reason: (COUNT_NAME[ck] || ck) + '需 ' + cr.gte + ' 次' };
+        if (cr.lte != null && cv > cr.lte) return { ok: false, reason: (COUNT_NAME[ck] || ck) + '最多 ' + cr.lte + ' 次' };
       }
     }
     if (req.outN) {
@@ -334,6 +337,9 @@
         var pb = s.plan;
         s.plan = clamp(s.plan + v, 0, 100);
         add(deltas, 'plan', s.plan - pb);
+      } else if (k === 'restitute') {
+        s.restitution = (s.restitution || 0) + v;
+        add(deltas, 'restitute', v);
       } else if (k === 'risk') {
         s.m.risk += v;
         add(deltas, 'risk', v);
@@ -693,7 +699,7 @@
     if (!f || s.parole.passed) return out;
     var p = s.prison || 'main';
     if (f.tension >= CFG.FEUD_MIN) {
-      var list = D.events.filter(function (ev) { return ev.feud === p; });
+      var list = D.events.filter(function (ev) { return ev.feud === p && checkReq(s, ev.req).ok; });
       var fresh = list.filter(function (ev) { return s.seen[ev.id] == null || s.month - s.seen[ev.id] > 8; });
       var pool = fresh.length ? fresh : list;
       if (pool.length) out.push(pool[Math.floor(rand(s) * pool.length)].id);
@@ -967,6 +973,8 @@
     if (!ev.pre && allowPre) return false;
     if (ev.system) return false;
     if (!prisonOk(s, ev)) return false;
+    // 一個人關在違規舍時，不會發生需要室友在場的事件
+    if (s.iso && !s.out && D.characters && D.characters[ev.who] && D.characters[ev.who].mate) return false;
     var ch = chapterOf(s).id;
     if (ev.chapter && ev.chapter.indexOf(ch) < 0) return false;
     if (ev.month && !s.out && (s.month < ev.month[0] || s.month > ev.month[1])) return false;
@@ -1171,12 +1179,18 @@
     if (ok) {
       s.parole.passed = true;
       addLog(s, '假釋審查通過！' + (rate != null ? '（通過率 ' + rate + '%）' : ''));
-      insertNext(s, s.prison && s.prison !== 'main' ? 'parole_pass_away' : 'parole_pass');
+      var away = s.prison && s.prison !== 'main';
+      // 出監前夕（原監才有）排在通過之後，確保一定看得到
+      if (!away && findEvent('real_last_night') && s.seen.real_last_night == null) insertNext(s, 'real_last_night');
+      insertNext(s, away ? 'parole_pass_away' : 'parole_pass');
     } else {
       s.parole.next = s.month + CFG.PAROLE_RETRY;
       s.flags.parole_failed = true;
       addLog(s, '假釋被駁回。' + (rate != null ? '（通過率 ' + rate + '%）' : ''));
-      insertNext(s, 'parole_fail');
+      // 駁回文字依提報次數換版本（第 1 次、第 2 次、第 3 次以後）
+      var fails = ['parole_fail', 'parole_fail_2', 'parole_fail_3'];
+      var fid = fails[Math.min(fails.length, Math.max(1, s.parole.tries)) - 1];
+      insertNext(s, findEvent(fid) ? fid : 'parole_fail');
     }
   }
 
@@ -1244,7 +1258,7 @@
     var o = D.duelOpponents[oppId];
     if (!o) throw new Error('沒有這個對手：' + oppId);
     var hp = duelHp(s, o), cool = Math.round(CFG.DUEL_COOL + s.stats.mood * CFG.DUEL_COOL_PER_MOOD);
-    if (s.buffs && s.buffs.intel) { cool += 15; s.buffs.intel = false; } // 黑市買的內線消息
+    if (s.buffs && s.buffs.intel && (o.boss || o.hpFrom)) { cool += 15; s.buffs.intel = false; } // 黑市買的內線消息：只在審查／遴選面談用
     if (o.who === '@feud') cool += traitMod(s, 'feudCool'); // 和事佬特質
     var d = { opp: oppId, hp: hp, hpMax: hp, cool: cool, coolMax: cool, round: 1, rounds: o.rounds || 6,
       deck: shuffle(s, buildDeck(s)), discard: [], hand: [], stance: null, block: false, rage: false, ctx: ctx, last: null };
@@ -1288,8 +1302,10 @@
       d.hp = Math.max(0, d.hp - r.dmg);
     }
     if (c.heal && mul > 0) {
-      r.heal = Math.round((c.heal + s.stats.edu * (c.healPer || 0)) * Math.max(mul, 0.5));
-      d.cool = Math.min(d.coolMax, d.cool + r.heal);
+      var healRaw = Math.round((c.heal + s.stats.edu * (c.healPer || 0)) * Math.max(mul, 0.5));
+      var coolBefore = d.cool;
+      d.cool = Math.min(d.coolMax, d.cool + healRaw);
+      r.heal = d.cool - coolBefore; // 顯示實際回了多少（滿了就不會多算）
     }
     if (mul === 0) { r.backfire = CFG.DUEL_BACKFIRE; d.cool = Math.max(0, d.cool - r.backfire); }
     if (id === 'trash' && st.riskTrash && !s.out) { s.m.risk += st.riskTrash; r.risk = st.riskTrash; }
@@ -1306,7 +1322,10 @@
     if (d.cool <= 0) return endDuel(s, false, r, 'cool');
     d.round++;
     if (d.round > d.rounds) return endDuel(s, false, r, 'time');
+    // 新抽的牌補回剛打出那張的位置（牌的位置固定，用數字鍵才不會按錯）
+    var hn = d.hand.length;
     drawCard(s, d);
+    if (d.hand.length > hn && i < hn) d.hand.splice(i, 0, d.hand.pop());
     d.stance = pickStance(s, o, c.block ? d.stance : null);
     var lines = D.duelStances[d.stance].lines || [];
     r.line = lines.length ? lines[Math.floor(rand(s) * lines.length)] : '';
@@ -1321,7 +1340,15 @@
     if (out.setFlag) [].concat(out.setFlag).forEach(function (f) { s.flags[f] = true; });
     if (out.chain) s.queue.push({ id: out.chain.id, at: s.month + (out.chain.after || 1) });
     if (win) s.counts.duelWins = (s.counts.duelWins || 0) + 1;
-    if (c.duel.special === 'parole') { if (win) s.flags.boss_win = true; paroleDecide(s, win); }
+    if (c.duel.special === 'parole') {
+      if (win) { s.flags.boss_win = true; paroleDecide(s, true); }
+      else {
+        // 陳述失敗不代表直接駁回：委員會還是看書面，只是印象分打折
+        var fb = Math.max(5, (s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)) - CFG.BOSS_LOSE_PENALTY);
+        s.parole.fallback = fb;
+        paroleDecide(s, rand(s) * 100 < fb);
+      }
+    }
     if (c.duel.special === 'farm') farmDecide(s, win);
     if (c.duel.special === 'feud') deltas = mergeDeltas(deltas, facResolve(s, win ? 'mediateWin' : 'mediateLose'));
     if (c.duel.special === 'raid') deltas = mergeDeltas(deltas, raidResolve(s, win ? 'duelWin' : 'duelLose'));
@@ -1486,8 +1513,9 @@
 
   function paroleEligible(s) {
     var p = s.parole;
+    // 2020 年監獄行刑法修正後，假釋提報沒有級別門檻（級別只影響通過率）
     return !s.out && !p.passed && p.at == null && s.month >= CFG.PAROLE_MONTH && s.month >= p.next &&
-      s.grade <= 2 && s.month < sentenceEnd(s) - 1;
+      s.month < sentenceEnd(s) - 1;
   }
 
   /* 假釋通過率（%）：看累進級別、教化、違規、家人支持、嘴砲 */
@@ -1501,6 +1529,7 @@
     if (s.flags.mom_good) r += 8;
     if (s.flags.parole_plan) r += 6;
     if (s.flags.zhe_plan) r += 4; // 阿哲幫忙寫的更生計畫
+    r += Math.min(CFG.RESTITUTE_MAX, Math.floor((s.restitution || 0) / CFG.RESTITUTE_PER)); // 賠償被害人（犯後態度）
     r += s.parole.tries * 5;
     return Math.round(clamp(r, 5, 90));
   }
@@ -1744,7 +1773,7 @@
     traitOf: traitOf, traitUnlocked: traitUnlocked, offerTraits: offerTraits,
     traitMod: traitMod,
     patrolHere: patrolHere, sneakOffer: sneakOffer, sneakStart: sneakStart, sneakCancel: sneakCancel, sneakInfo: sneakInfo,
-    factionsOf: factionsOf, facOf: facOf, systemPre: systemPre, facStatus: facStatus, facMemberOf: facMemberOf, facDef: facDef,
+    factionsOf: factionsOf, facOf: facOf, systemPre: systemPre, isEligible: isEligible, facStatus: facStatus, facMemberOf: facMemberOf, facDef: facDef,
     brokerOf: brokerOf, brokerHere: brokerHere, eventWho: eventWho, duelWho: duelWho, findOffer: findOffer, marketOffers: marketOffers,
     startDuel: startDuel, duelPlay: duelPlay, cardPower: cardPower, duelMul: duelMul, duelRepeat: duelRepeat, buildDeck: buildDeck, duelAtk: duelAtk,
     decideKey: decideKey, setPolicy: setPolicy, policyAction: policyAction, fastForward: fastForward

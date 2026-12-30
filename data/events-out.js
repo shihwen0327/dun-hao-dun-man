@@ -19,7 +19,7 @@
       { text: '親自上場陳述（嘴砲對決・最終魔王）',
         duel: { opp: 'board', special: 'parole',
           win: { fx: { mood: 10, mouth: 2, edu: 2 }, result: '主任委員沉默了很久，在文件上簽了名。\n「你很會講。希望你出去以後，做的跟說的一樣好。」' },
-          lose: { fx: { mood: -6 }, result: '「謝謝你的陳述。」\n主任委員的語氣很客氣。客氣到你已經知道結果了。' } } },
+          lose: { fx: { mood: -6 }, result: '「謝謝你的陳述。」\n主任委員的語氣很客氣。客氣到你心裡涼了一半。\n「我們會再看看你的書面資料。」——還有機會，只是打了折。' } } },
       { text: '交書面資料就好（照通過率 {paroleLast}% 決定）', parole: 'roll', fx: { mood: -1 },
         result: '你把資料交出去，回舍房等。\n這一次，你決定讓紀錄自己說話。' }
     ]
@@ -27,29 +27,30 @@
 
   E.push({
     id: 'parole_offer', who: 'guard', system: true,
-    title: '可以提報假釋了',
-    text: '教誨師把你叫去：「你刑期過半、級別也夠了，可以提報假釋。」\n他翻著你的資料：「照你現在的表現，我估通過率大概 {rate}%。」\n「要現在送，還是再累積一點？」',
+    title: '提報假釋',
+    text: '教誨師把你叫去：「你刑期過半了，監獄要幫你提報假釋。」\n你：「我可以考慮一下嗎？」教誨師：「不是你要不要報，是法律說要報。你只能決定附件要多厚。」\n他翻著你的資料：「照你現在的表現，我估通過率大概 {rate}%。」',
     choices: [
-      { text: '現在就送！', parole: 'submit', fx: { mood: 3 },
-        result: '資料送出去了。接下來兩個月，你每天都在想委員會的人吃早餐了沒。' },
-      { text: '請教誨師幫忙寫更生計畫書，一起送', req: { stat: { edu: { gte: 50 } } }, parole: 'submit', setFlag: 'parole_plan',
+      { text: '什麼都不附，直接送', parole: 'submit', fx: { mood: 3 },
+        result: '資料送出去了，薄薄一疊。\n接下來兩個月，你每天都在想委員會的人吃早餐了沒。' },
+      { text: '附上更生計畫書（請教誨師幫忙寫）', req: { stat: { edu: { gte: 50 } } }, parole: 'submit', setFlag: 'parole_plan',
         fx: { plan: 3, stamina: -3 },
         result: '計畫書寫了三頁：住哪、做什麼、誰會盯著你。\n教誨師說：「這份比你的實況企劃像樣。」' },
-      { text: '再等等，先把表現衝高', parole: 'wait', fx: { edu: 1, mood: -2 },
-        result: '你決定再蹲久一點，換更高的通過率。\n這大概是你這輩子第一次「穩一手」。' }
+      { text: '附上媽媽的支持信', req: { flag: 'mom_good' }, hide: true, parole: 'submit', setFlag: 'parole_momletter',
+        fx: { mood: 5, edu: 1 },
+        result: '媽媽的信只有一頁，字寫得很用力：「他回來，住家裡，我會盯著他。」\n教誨師把信放在最上面：「這種附件，委員會會看。」' }
     ]
   });
 
   E.push({
     id: 'parole_pass', who: 'guard', system: true,
     title: '假釋通過',
-    text: '主管拿著公文走進來：「3 號床，假釋核准。這個月結束就可以收東西了。」\n房裡安靜了兩秒，然後老董咳了一聲：「……恭喜。」',
+    text: '主管拿著公文走進來：「2187，假釋核准。這個月結束就可以收東西了。」\n房裡安靜了兩秒，然後老董咳了一聲：「……恭喜。」',
     choices: [
-      { text: '一個一個跟室友好好道別', fx: { mood: 6, social: 4, aff: { lao: 5, bo: 5, kai: 5, prof: 5, roach: 5, big: 5 } },
+      { text: '一個一個跟室友好好道別', setFlag: 'out_soon', fx: { mood: 6, social: 4, aff: { lao: 5, bo: 5, kai: 5, prof: 5, roach: 5, big: 5 } },
         result: '小凱哭得比你還慘。蟑螂塞給你一包科學麵：「外面比裡面難混，保重。」' },
-      { text: '「冠軍要回歸了，各位不要太想我。」', fx: { mood: 8, mouth: 3, fans: 3, aff: { lao: -3, prof: -3 } },
+      { text: '「冠軍要回歸了，各位不要太想我。」', setFlag: 'out_soon', fx: { mood: 8, mouth: 3, fans: 3, aff: { lao: -3, prof: -3 } },
         result: '大家給你一陣噓聲。你知道那是他們表達不捨的方式。大概啦。' },
-      { text: '低調收拾，把企劃筆記收好', fx: { plan: 5, mood: 3 },
+      { text: '低調收拾，把企劃筆記收好', setFlag: 'out_soon', fx: { plan: 5, mood: 3 },
         result: '筆記本寫滿了。最後一頁你寫：「出去之後，第一件事——」\n然後你發現你還沒想好。' }
     ]
   });
@@ -58,6 +59,35 @@
     id: 'parole_fail', who: 'guard', system: true,
     title: '假釋駁回',
     text: '公文上只有一行：「悛悔實據尚有不足，不予許可。」\n你看了三次，還是那一行。下次最快要 4 個月後才能再提報。',
+    choices: [
+      { text: '接受，回去檢討哪裡不夠', fx: { edu: 3, mood: -6, mouth: -2 },
+        result: '你把公文摺好夾進書裡。\n「悛悔」這兩個字，你查了字典才會念。' },
+      { text: '在房裡大罵審查委員', fx: { mood: 2, mouth: 4, risk: 10, aff: { lao: -3 } },
+        result: '罵得很爽，罵完很空。\n主管在門口站了很久，你不確定他聽到多少。' },
+      { text: '找老董聊聊', req: { prison: 'main', mate: { lao: { gte: 40 } } }, hide: true, fx: { mood: 3, aff: { lao: 6 } },
+        result: '老董說他第一次也被駁回。「第二次通過的人，比較不會再回來。」\n你不確定這是安慰還是統計。' }
+    ]
+  });
+
+  /* 駁回的另外兩種寫法（效果相同）：引擎可依提報次數挑 parole_fail／parole_fail_2／parole_fail_3 */
+  E.push({
+    id: 'parole_fail_2', who: 'guard', system: true,
+    title: '假釋駁回',
+    text: '公文又來了，比上次厚一點，結論一樣：「不予許可。」\n理由欄寫著「再犯風險仍需觀察」。你算了一下，你已經被觀察很多年了。\n下次最快要 4 個月後才能再提報。',
+    choices: [
+      { text: '接受，回去檢討哪裡不夠', fx: { edu: 3, mood: -6, mouth: -2 },
+        result: '你把公文摺好夾進書裡。\n「悛悔」這兩個字，你查了字典才會念。' },
+      { text: '在房裡大罵審查委員', fx: { mood: 2, mouth: 4, risk: 10, aff: { lao: -3 } },
+        result: '罵得很爽，罵完很空。\n主管在門口站了很久，你不確定他聽到多少。' },
+      { text: '找老董聊聊', req: { prison: 'main', mate: { lao: { gte: 40 } } }, hide: true, fx: { mood: 3, aff: { lao: 6 } },
+        result: '老董說他第一次也被駁回。「第二次通過的人，比較不會再回來。」\n你不確定這是安慰還是統計。' }
+    ]
+  });
+
+  E.push({
+    id: 'parole_fail_3', who: 'guard', system: true,
+    title: '假釋駁回',
+    text: '這次是教誨師親自來說的：「沒過。」他頓了一下：「委員會說你的進步看得到，只是還不夠久。」\n「不夠久」——在這裡，時間是唯一不缺的東西。下次最快要 4 個月後才能再提報。',
     choices: [
       { text: '接受，回去檢討哪裡不夠', fx: { edu: 3, mood: -6, mouth: -2 },
         result: '你把公文摺好夾進書裡。\n「悛悔」這兩個字，你查了字典才會念。' },
@@ -115,7 +145,7 @@
   });
 
   E.push({
-    id: 'o_first_stream', who: 'ken', chapter: [4], weight: 40, req: { outN: { lte: 2 } },
+    id: 'o_first_stream', who: 'ken', chapter: [4], weight: 40, req: { outN: { lte: 2 }, count: { streams: { lte: 0 } } }, // count.lte 要引擎支援才會生效
     title: '復出第一場直播',
     text: 'Ken 哥：「第一場很重要，同時在線可能破紀錄。你要講什麼？」\n聊天室已經開始刷「他回來了」「他還敢回來」。',
     choices: [

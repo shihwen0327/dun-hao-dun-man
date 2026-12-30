@@ -3,8 +3,9 @@
   function nm() { var c = G.GAME_DATA && G.GAME_DATA.characters; return (c && c.ayi && c.ayi.name) || '阿椅'; }
   G.Minigames.register('laundry', {
     title: '洗衣分類',
-    intro: '阿椅在監所洗衣間分好衣物，別讓白衣染色。\n按白色籃或深色籃，把衣物送回正確位置。\n二十秒內分類越多越好，冠軍別只會嘴。',
+    intro: '阿椅在監所洗衣間分好衣物，別讓白衣染色。\n白的按「白色籃」，有顏色的按「深色籃」。\n分錯一件會扣回一件；紅襪子丟進白色籃扣兩件（整批變粉紅）。',
     duration: 20,
+    goal: { great: 14, ok: 7, unit: '件', label: '分對' },
     start: function (root, api) {
       var doc = root.ownerDocument || document;
       var items = [
@@ -18,6 +19,9 @@
       ];
       var correct = 0;
       var wrong = 0;
+      var streak = 0;
+      var GOOD_LINES = ['這手分類有冠軍味。', '洗衣班長要退位讓賢了。', '快狠準，白的還是白的。', '這速度可以申請加菜。'];
+      var OOPS_LINES = ['APM 不是這樣用的。', '差一點，看清楚顏色再按。', '衣服：我到底是白的還是黑的？', '沒事，下一件扳回來。'];
       var current;
       var locked = false;
       var stopped = false;
@@ -88,15 +92,23 @@
         garment.style.setProperty('--garment', current.color);
         name.textContent = current.name;
       }
+      // 算目標用的件數：分對減掉分錯，最少 0
+      function net() { return Math.max(0, correct - wrong); }
       function choose(white) {
         if (stopped || locked) return;
         if (white === current.white) {
           locked = true;
+          var before = net();
           correct += 1;
+          streak += 1;
           correctLabel.textContent = '分對 ' + correct + ' 件';
+          api.progress(net());
+          if (before < 7 && net() >= 7) api.pop('及格了！衝 14 件');
+          else if (before < 14 && net() >= 14) api.pop('達標！再多都是賺的');
+          else if (streak % 5 === 0) api.pop('連對 ' + streak + ' 件！🔥');
           panel.className = 'mg-laundry-panel mg-laundry-good';
           card.className = 'mg-laundry-card mg-laundry-' + (white ? 'left' : 'right');
-          feedback.textContent = nm() + '：這手分類有冠軍味。';
+          feedback.textContent = nm() + '：' + GOOD_LINES[Math.floor(correct / 3) % GOOD_LINES.length];
           slideTimer = setTimeout(function () {
             slideTimer = null;
             if (stopped) return;
@@ -106,10 +118,12 @@
           }, 180);
         } else {
           wrong += current.name === '紅襪子' && white ? 2 : 1;
+          streak = 0;
           wrongLabel.textContent = '分錯 ' + wrong + ' 件';
+          api.progress(net());
           panel.className = 'mg-laundry-panel mg-laundry-bad';
           card.className = 'mg-laundry-card mg-laundry-shake';
-          feedback.textContent = current.name === '紅襪子' && white ? '整批制服變粉紅色了！' : 'APM 不是這樣用的。';
+          feedback.textContent = current.name === '紅襪子' && white ? '整批制服變粉紅色了！（扣 2 件）' : OOPS_LINES[(wrong - 1) % OOPS_LINES.length];
           if (flashTimer) clearTimeout(flashTimer);
           flashTimer = setTimeout(function () {
             flashTimer = null;
@@ -133,10 +147,8 @@
 
       return {
         timeUp: function () {
-          var score = (correct - 2 * wrong) / 22;
-          if (score < 0) score = 0;
-          if (score > 1) score = 1;
-          return { score: score, text: '分對 ' + correct + ' 件，分錯 ' + wrong + ' 件' };
+          // 分數由框架照 goal 換算（分錯一件扣回一件）
+          return { count: net(), text: '分對 ' + correct + ' 件' + (wrong ? '，分錯 ' + wrong + ' 件（扣回 ' + wrong + ' 件）' : '，一件都沒分錯！') };
         },
         stop: function () {
           if (stopped) return;

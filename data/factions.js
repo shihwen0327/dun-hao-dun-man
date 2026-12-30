@@ -46,7 +46,7 @@
 
   // ── 衝突事件（每間有派系的監所至少一個，GPT 另外寫的在 data/events-factions.js）──
   E.push({
-    id: 'fac_tv', feud: 'main', who: 'lao', system: true,
+    id: 'fac_tv', feud: 'main', who: 'lao', system: true, req: { grade: { lte: 3 } }, // 三級以上才有電視
     title: '電視遙控器之爭',
     text: '晚上八點，老董照慣例要看新聞；大隻說今天有世界盃資格賽。\n遙控器只有一個，舍房裡所有人都在看你——因為你的床剛好在電視正前方。',
     choices: [

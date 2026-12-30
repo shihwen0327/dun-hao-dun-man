@@ -3,8 +3,9 @@
   function nm() { var c = G.GAME_DATA && G.GAME_DATA.characters; return (c && c.ayi && c.ayi.name) || '阿椅'; }
   G.Minigames.register('bag', {
     title: '紙袋特訓',
-    intro: '照著箭頭摺好紙袋，連續完成四步。\n按錯就重摺一袋，世界冠軍也得重來。\n二十秒內多做幾個，別讓紙袋看扁你。',
+    intro: '照著亮黃色的箭頭按方向，連續按對四下就摺好一個紙袋。\n按錯不扣分，只是這袋要重摺（浪費一點時間）。\n二十秒內多做幾個，別讓紙袋看扁你。',
     duration: 20,
+    goal: { great: 6, ok: 3, unit: '個', label: '摺好紙袋' },
     start: function (root, api) {
       var doc = root.ownerDocument || document;
       var dirs = ['left', 'up', 'right', 'down'];
@@ -14,6 +15,9 @@
       var step = 0;
       var bags = 0;
       var ruined = 0;
+      var streak = 0;
+      var GOOD_LINES = ['這袋有冠軍相。', '摺得比福利社的還挺。', '手感來了，繼續！', '這袋可以拿去參展。'];
+      var OOPS_LINES = ['APM 不是這樣用的。', '紙袋表示：再給我一次機會。', '沒事，慢慢看箭頭。', '手比腦快了一點，再來。'];
       var stopped = false;
       var popTimer = null;
       var shakeTimer = null;
@@ -53,7 +57,7 @@
       var wrap = el('div', 'mg-bag-wrap');
       var stats = el('div', 'mg-bag-stats');
       var bagCount = el('span', '', '完成 0 個');
-      var ruinCount = el('span', '', '摺壞 0 個');
+      var ruinCount = el('span', '', '重摺 0 次');
       stats.appendChild(bagCount);
       stats.appendChild(ruinCount);
       var panel = el('div', 'mg-bag-panel');
@@ -65,7 +69,7 @@
       paper.appendChild(sack);
       var feedback = el('div', 'mg-bag-feedback', nm() + '說：這是熱身，不是紀錄。');
       var controls = el('div', 'mg-bag-controls');
-      var hint = el('div', 'mg-bag-hint', '鍵盤可用方向鍵');
+      var hint = el('div', 'mg-bag-hint', '看亮黃色那格按｜鍵盤可用方向鍵');
       var buttons = {};
       var i;
       for (i = 0; i < 4; i += 1) sequence.appendChild(el('div', 'mg-bag-arrow', ''));
@@ -112,20 +116,26 @@
           sack.setAttribute('data-fold', String(step));
           if (step >= 4) {
             bags += 1;
+            streak += 1;
+            api.progress(bags);
+            if (bags === 3) api.pop('及格了！衝 6 個');
+            else if (bags === 6) api.pop('達標！再多都是賺的');
+            else if (streak >= 2) api.pop('連續 ' + streak + ' 袋！🔥');
             bagCount.textContent = '完成 ' + bags + ' 個';
             bagCount.className = 'mg-bag-pop';
             if (popTimer) clearTimeout(popTimer);
             popTimer = setTimeout(function () { if (!stopped) bagCount.className = ''; }, 220);
-            feedback.textContent = nm() + '：這袋有冠軍相。';
+            feedback.textContent = nm() + '：' + GOOD_LINES[(bags - 1) % GOOD_LINES.length];
             newSequence();
           } else renderSequence();
         } else {
           ruined += 1;
-          ruinCount.textContent = '摺壞 ' + ruined + ' 個';
+          streak = 0;
+          ruinCount.textContent = '重摺 ' + ruined + ' 次';
           sack.className = 'mg-bag-sack mg-bag-shake';
           if (shakeTimer) clearTimeout(shakeTimer);
           shakeTimer = setTimeout(function () { if (!stopped) sack.className = 'mg-bag-sack'; }, 240);
-          feedback.textContent = (ruined % 2) ? 'APM 不是這樣用的。' : '世界冠軍，紙袋零分。';
+          feedback.textContent = OOPS_LINES[(ruined - 1) % OOPS_LINES.length];
           newSequence();
         }
       }
@@ -141,10 +151,8 @@
 
       return {
         timeUp: function () {
-          var score = (bags - 0.5 * ruined) / 9;
-          if (score < 0) score = 0;
-          if (score > 1) score = 1;
-          return { score: score, text: '摺了 ' + bags + ' 個紙袋，摺壞 ' + ruined + ' 個' };
+          // 分數由框架照 goal 換算；按錯只浪費時間，不另外扣分
+          return { count: bags, text: '摺好 ' + bags + ' 個紙袋' + (ruined ? '，中途重摺 ' + ruined + ' 次' : '，一次都沒摺壞！') };
         },
         stop: function () {
           if (stopped) return;
