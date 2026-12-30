@@ -63,7 +63,7 @@
         result: '你把公文摺好夾進書裡。\n「悛悔」這兩個字，你查了字典才會念。' },
       { text: '在房裡大罵審查委員', fx: { mood: 2, mouth: 4, risk: 10, aff: { lao: -3 } },
         result: '罵得很爽，罵完很空。\n主管在門口站了很久，你不確定他聽到多少。' },
-      { text: '找老董聊聊', req: { mate: { lao: { gte: 40 } } }, fx: { mood: 3, aff: { lao: 6 } },
+      { text: '找老董聊聊', req: { prison: 'main', mate: { lao: { gte: 40 } } }, hide: true, fx: { mood: 3, aff: { lao: 6 } },
         result: '老董說他第一次也被駁回。「第二次通過的人，比較不會再回來。」\n你不確定這是安慰還是統計。' }
     ]
   });

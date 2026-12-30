@@ -3,8 +3,8 @@
   var E = (D.events = D.events || []);
 
   E.push({
-    id: 'l_ws_bag_1', who: 'ayi', chapter: [2, 3], req: { workshop: 'bag' },
-    title: '紙袋的直角人生', text: '摺紙袋摺到第三年，阿椅開始看見人生的折線。\n主管抽一個檢查：「這邊歪了。」你：「那是設計感。」',
+    id: 'l_ws_bag_1', who: 'ayi', prisons: ['main'], chapter: [2, 3], req: { workshop: 'bag' },
+    title: '紙袋的直角人生', text: '摺紙袋摺了大半年，阿椅開始看見人生的折線。\n主管抽一個檢查：「這邊歪了。」你：「那是設計感。」',
     choices: [
       { text: '請教隔壁老手怎麼對齊', fx: { edu: 3, social: 3, stamina: -3, work: 1, aff: { bo: 3 } }, result: '紙袋站直了。你的肩膀也跟著挺了一點。' },
       { text: '挑戰一小時摺滿一百個', fx: { stamina: -7, mood: 3, work: 1, money: 25 }, result: '手速回來了，只有手腕提出離職。' },
@@ -12,7 +12,7 @@
     ]
   });
   E.push({
-    id: 'l_ws_bag_2', who: 'ayi', chapter: [2, 3], req: { workshop: 'bag' },
+    id: 'l_ws_bag_2', who: 'ayi', prisons: ['main'], chapter: [2, 3], req: { workshop: 'bag' },
     title: '紙袋品質稽核', text: '一批紙袋被退回，理由是提把不牢。\n阿椅看了半天：「這個問題，像我以前的隊友。」',
     choices: [
       { text: '逐個補強，慢慢做完', fx: { stamina: -5, edu: 4, money: 20, work: 1 }, result: '手工穩，速度普通。主管在表格上畫了一個很小的勾。' },
@@ -21,7 +21,7 @@
     ]
   });
   E.push({
-    id: 'l_ws_food_1', who: 'ayi', chapter: [2, 3], req: { workshop: 'food' },
+    id: 'l_ws_food_1', who: 'ayi', prisons: ['main'], chapter: [2, 3], req: { workshop: 'food' },
     title: '餅乾碎屑會議', text: '食品工場今天整理碎屑，阿伯說每一粒都曾經有夢想。\n主管說：「它們原本是餅乾。」',
     choices: [
       { text: '照流程分類封袋', fx: { edu: 3, stamina: -2, work: 1, money: 20 }, result: '你把碎屑分得整整齊齊，像在整理一段失敗的職涯。' },
@@ -30,7 +30,7 @@
     ]
   });
   E.push({
-    id: 'l_ws_food_2', who: 'ayi', chapter: [2, 3], req: { workshop: 'food' },
+    id: 'l_ws_food_2', who: 'ayi', prisons: ['main'], chapter: [2, 3], req: { workshop: 'food' },
     title: '包裝線的最後一盒', text: '包裝線快收工，剩下一盒要重新貼標。\n阿椅盯著歪掉的標籤，像盯著自己以前的賽後訪問。',
     choices: [
       { text: '留下來把標籤貼正', fx: { stamina: -4, edu: 3, work: 1, money: 25 }, result: '最後一盒端正得像要去參加面試。' },
@@ -39,7 +39,7 @@
     ]
   });
   E.push({
-    id: 'l_ws_laundry_1', who: 'ayi', chapter: [2, 3], req: { workshop: 'laundry' },
+    id: 'l_ws_laundry_1', who: 'ayi', prisons: ['main'], chapter: [2, 3], req: { workshop: 'laundry' },
     title: '制服口袋的紙條', text: '洗衣前檢查口袋，摸到一張沒寫完的家書。\n字跡被水暈開，只剩「我最近還好」。',
     choices: [
       { text: '交給主管轉還本人', fx: { edu: 3, social: 3, work: 1, stamina: -2 }, result: '紙條回到主人手上。那句「還好」大概還要再補幾行。' },
@@ -48,7 +48,7 @@
     ]
   });
   E.push({
-    id: 'l_ws_laundry_2', who: 'ayi', chapter: [2, 3], req: { workshop: 'laundry' },
+    id: 'l_ws_laundry_2', who: 'ayi', prisons: ['main'], chapter: [2, 3], req: { workshop: 'laundry' },
     title: '毛巾排排站', text: '一批毛巾被折成不同大小，主管要求重新整理。\n大隻看一眼，默默把最歪的那條放到你手上。',
     choices: [
       { text: '跟大隻學折法', fx: { edu: 3, social: 3, stamina: -2, aff: { big: 5 } }, result: '毛巾終於方正。大隻點頭，這在他那裡等於長篇演講。' },
@@ -58,7 +58,7 @@
   });
 
   E.push({
-    id: 'l_visit_mom_1', who: 'mom', chapter: [2, 3], kind: 'visit',
+    id: 'l_visit_mom_1', who: 'mom', prisons: ['main'], chapter: [2, 3], kind: 'visit',
     title: '媽媽帶來的便條', text: '媽媽會客時把一張便條貼在玻璃上：「家裡都好，你不用擔心。」\n她笑得很努力，你也看得很努力。',
     choices: [
       { text: '問她最近有沒有好好吃飯', fx: { mood: 5, edu: 2, mouth: -2, aff: { kai: 2 } }, chain: { id: 'l_visit_mom_2', after: 2 }, result: '媽媽說有。她的眼神說明那句話需要查證。' },
@@ -67,7 +67,7 @@
     ]
   });
   E.push({
-    id: 'l_visit_mom_2', who: 'mom', chainOnly: true,
+    id: 'l_visit_mom_2', who: 'mom', prisons: ['main'], chainOnly: true,
     title: '便條背面的字', text: '媽媽又來會客，把上次那張便條翻到背面。\n她寫了：「你也要照顧自己，別只顧著逞強。」',
     choices: [
       { text: '答應她，先把日子過穩', fx: { mood: 5, edu: 3, mouth: -2 }, setFlag: 'mom_steady', result: '你點頭。這次沒有加上「保證復出世界第一」。' },
@@ -93,7 +93,7 @@
     ]
   });
   E.push({
-    id: 'l_visit_xiaofei', who: 'ayi', chapter: [2, 3], kind: 'visit',
+    id: 'l_visit_xiaofei', who: 'ayi', prisons: ['main'], chapter: [2, 3], kind: 'visit',
     title: '小飛來了', text: '前隊友小飛來會客，手裡拿著舊隊徽。\n「隊伍還在，只是大家都長大一點了。」',
     choices: [
       { text: '問問隊伍近況，先不談合約', fx: { mood: 4, plan: 4, social: 3, aff: { kai: 2 } }, chain: { id: 'l_visit_xiaofei_2', after: 3 }, result: '你們聊了很久。這次沒有人提排名。' },
@@ -174,7 +174,7 @@
     ]
   });
   E.push({
-    id: 'l_talent_1', who: 'ayi', chapter: [2, 3], title: '才藝晚會排練',
+    id: 'l_talent_1', who: 'ayi', prisons: ['main'], chapter: [2, 3], title: '才藝晚會排練',
     text: '監所才藝晚會開始排練，阿伯要講辦桌故事，教授要朗讀。\n大家看向你：「冠軍要不要來一段？」',
     choices: [
       { text: '準備一段收斂版賽評', fx: { plan: 3, edu: 3, stamina: -3, social: 2 }, chain: { id: 'l_talent_2', after: 1 }, result: '你把每句嗆聲改成觀察。少了刺，多了準度。' },
@@ -201,7 +201,7 @@
     ]
   });
   E.push({
-    id: 'l_storm', who: 'sys', chapter: [2, 3], title: '颱風停電夜',
+    id: 'l_storm', who: 'sys', prisons: ['main'], chapter: [2, 3], title: '颱風停電夜',
     text: '颱風夜突然停電，舍房裡只剩雨聲和幾個人的呼吸。\n有人提議講鬼故事，老董說：「先確認窗戶。」',
     choices: [
       { text: '陪大家檢查窗邊和走道', fx: { stamina: -3, social: 4, edu: 2, aff: { lao: 3 } }, result: '沒有鬼，只有漏水。大家一起把水擦掉。' },
@@ -219,7 +219,7 @@
     ]
   });
   E.push({
-    id: 'l_cell_check', who: 'guard', chapter: [2, 3], title: '主管抽查內務',
+    id: 'l_cell_check', who: 'guard', prisons: ['main'], chapter: [2, 3], title: '主管抽查內務',
     text: '主管突然抽查內務，床鋪和置物都要看。\n阿椅把摺好的衣服看成最後一波團戰。',
     choices: [
       { text: '照規定整理，請主管檢查', fx: { edu: 4, stamina: -3, mood: -1 }, result: '主管看完說：「可以。」兩個字像拿到優良評分。' },

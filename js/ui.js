@@ -64,7 +64,7 @@
     }).join('') + '</div>';
   }
 
-  var FLOAT_COLOR = { up: '#5fd08a', down: '#ff6b6b', neutral: '#f0c419' };
+  var deltaTimer = null;
   function showDeltas(d) {
     if (!d) return;
     // HUD 上的數值旁邊跳字
@@ -78,10 +78,18 @@
       void el.offsetWidth;
       el.classList.add('show');
     });
-    // 地圖上主角頭頂跳字
-    if (world) deltaList(d).slice(0, 5).forEach(function (x) {
-      world.floatText(x.label + ' ' + sign(x.v), FLOAT_COLOR[x.cls]);
-    });
+    // 地圖上方一排小籌碼（合在一起，不在主角頭上一直疊）
+    var row = $('delta-row'), list = deltaList(d);
+    if (!row || !list.length) return;
+    var MAX = 6;
+    row.innerHTML = list.slice(0, MAX).map(function (x) {
+      return '<span class="chip ' + x.cls + '">' + esc(x.label) + ' ' + sign(x.v) + '</span>';
+    }).join('') + (list.length > MAX ? '<span class="chip neutral">…</span>' : '');
+    row.classList.remove('show');
+    void row.offsetWidth;
+    row.classList.add('show');
+    clearTimeout(deltaTimer);
+    deltaTimer = setTimeout(function () { row.classList.remove('show'); }, 2700);
   }
 
   /* ───── 提示、視窗 ───── */
@@ -89,6 +97,9 @@
   function toast(text) {
     var t = $('toast');
     t.textContent = text;
+    // 放在 HUD（數值條）正下方，不蓋住數值
+    var hud = $('hud'), game = $('game');
+    t.style.top = (hud && game && !game.classList.contains('hidden')) ? Math.round(hud.getBoundingClientRect().bottom + 4) + 'px' : '';
     t.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
@@ -128,6 +139,12 @@
   /* 有對話、視窗或不是行動階段時，地圖不能動 */
   function busy() { return !state || state.phase !== 'plan' || ui.dialog != null || modalOpen() || escorting(); }
   function escorting() { return !!(world && world.isEscorting && world.isEscorting()); }
+  /* 作業的名字跟著監所走：嚴管＝舍房作業、外役監＝農場… */
+  function workName(s, short) {
+    var w = !s.out && D.workshops[E.workshopOf(s)];
+    var n = w ? w.name : D.actions.work.name;
+    return short ? n.replace(/（.*）/, '') : n;
+  }
   function slotName(i) {
     var sc = state && E.scheduleOf(state);
     return (sc && sc[i] && sc[i].name) || SLOT_NAMES[i] || '';
@@ -222,7 +239,9 @@
       onNear: function (t) {
         ui.near = t;
         syncLock();
-        if (state && !busy()) renderHint();
+        // 只更新「靠近：…」那一行，不整個重畫（避免按鈕在手指下被換掉）
+        var el = $('hint-near');
+        if (el) el.innerHTML = nearHtml();
       }
     });
   }
@@ -346,7 +365,8 @@
       if (a) {
         var def = E.actionsOf(s)[a.id] || { icon: '', name: a.id };
         var who = a.target ? '・' + D.characters[a.target].name : '';
-        html += '<div class="slot filled"><small>' + slotName(i) + '</small>' + def.icon + ' ' + def.name.replace('跟室友', '').replace('找人', '') + who + '</div>';
+        var nm = a.id === 'work' && !s.out ? workName(s, true) : def.name;
+        html += '<div class="slot filled"><small>' + slotName(i) + '</small>' + def.icon + ' ' + nm.replace('跟室友', '').replace('找人', '') + who + '</div>';
       } else {
         var cur = s.phase === 'plan' && i === s.actions.length;
         var txt = s.phase === 'sick' ? (s.out ? '休養' : '病舍') : (s.phase === 'plan' ? (cur ? '現在' : '') : '—');
@@ -363,9 +383,26 @@
     var d = $('dialog');
     d.innerHTML = html;
     d.classList.toggle('big', !!big);
+    fitDialog();
     d.scrollTop = 0;
     if (world) world.resize();
   }
+  /* 大事件框：高度跟內容走（最高 --dlg-big），用負的 margin 往上蓋住地圖，地圖本身的大小不變 */
+  function fitDialog() {
+    var d = $('dialog');
+    d.style.height = '';
+    d.style.marginTop = '';
+    if (!d.classList.contains('big')) return;
+    d.classList.remove('big');
+    var base = d.offsetHeight;
+    d.classList.add('big');
+    var max = d.offsetHeight;
+    d.style.height = 'auto';
+    var h = Math.max(base, Math.min(max, d.offsetHeight));
+    d.style.height = h + 'px';
+    d.style.marginTop = (base - h) + 'px';
+  }
+  window.addEventListener('resize', function () { if (state) fitDialog(); });
 
   function head(who, title, sub) {
     return '<div class="ev-head">' + face(who, 52) + '<div>' + (sub ? '<small class="ev-who">' + esc(sub) + '</small>' : '') +
@@ -384,27 +421,38 @@
     }
   }
 
+  function nearHtml() { return ui.near ? '👉 靠近：<b>' + esc(ui.near.label) + '</b>　按「互動」' : ''; }
   function renderHint() {
     var s = state, left = s.slots - s.actions.length;
     if (!s.out && s.ff && !s.key && s.actions.length === 0 && ui.manual !== s.month) return renderQuiet();
-    var near = ui.near ? '<p class="near">👉 靠近：<b>' + esc(ui.near.label) + '</b>　按「互動」</p>' : '';
+    var near = '<p class="near" id="hint-near">' + nearHtml() + '</p>';
     var lock = s.iso ? '<p class="note warn">你在違規舍，這個月只有 ' + s.slots + ' 個時段，一個人關在房裡。</p>' : '';
     var slot = E.slotNow(s);
-    var head1, note;
+    var head1, note, compact;
+    // 完整說明只在前兩個月、或第一次遇到這種時段時出現；之後只列一行能做的事
+    var nkey = s.out ? 'out' : (s.prison || 'main') + ':' + (s.iso ? 'iso:' : '') + slot.name;
+    var inst = s.month + ':' + s.actions.length;
+    var seen = ui.noteSeen || (ui.noteSeen = {});
+    if (!seen[nkey]) seen[nkey] = inst;
+    var full = s.month <= 2 || seen[nkey] === inst;
     if (s.out) {
       head1 = '<p><b>' + SLOT_NAMES[s.actions.length] + '</b>・這個月還有 <b>' + left + '</b> 個行動。走到發亮的地方或人旁邊互動。</p>';
       note = '<p class="note">電腦＝直播、收銀台＝打工、筆記＝企劃、籃框＝運動、床＝睡覺；Ken 哥、媽媽、椅子腿可以聊天。翻車太多次會出事。</p>';
+      compact = '<p class="note acts">💻直播・🧾打工・📝企劃・🏀運動・🛏睡覺・💬聊天</p>';
     } else {
-      var acts = slot.acts.filter(function (id) { return id !== 'deal' || E.brokerHere(s); }).map(function (id) {
+      var actList = slot.acts.filter(function (id) { return id !== 'deal' || E.brokerHere(s); }).map(function (id) {
         var a = D.actions[id];
-        if (id === 'work') return a.icon + D.workshops[E.workshopOf(s)].name;
-        if (id === 'deal') return a.icon + a.name + '（找' + D.characters[E.brokerOf(s)].name + '）';
-        return a ? a.icon + a.name : id;
-      }).join('、');
+        if (id === 'work') return { full: a.icon + workName(s), short: a.icon + workName(s, true) };
+        if (id === 'deal') return { full: a.icon + a.name + '（找' + D.characters[E.brokerOf(s)].name + '）', short: a.icon + a.name };
+        var t = a ? a.icon + a.name : id;
+        return { full: t, short: t };
+      });
       head1 = '<p>' + (s.ff && s.key ? '<span class="tag key">⭐ 關鍵月份</span> ' : '') +
         '<b>' + slot.name + '</b> <small>' + slot.time + '</small>・在<b>' + areaName(E.areaOf(s)) + '</b>。還有 <b>' + left + '</b> 個時段。</p>';
-      note = '<p class="note">這個時段能做：' + acts + '。' + (slot.talkRisk ? '作業時間聊天比較容易被記違規。' : '') +
-        '時間到了主管會帶隊換地方，暗掉的區域現在不能去。</p>';
+      note = '<p class="note">這個時段能做：' + actList.map(function (x) { return x.full; }).join('、') + '。' +
+        (slot.talkRisk ? '作業時間聊天比較容易被記違規。' : '') + '時間到了主管會帶隊換地方，暗掉的區域現在不能去。</p>';
+      compact = '<p class="note acts">可做：' + actList.map(function (x) { return x.short; }).join('・') +
+        (slot.talkRisk ? '　<span class="bad">聊天易被記</span>' : '') + (E.patrolHere(s) ? '　🔦有巡邏' : '') + '</p>';
     }
     if (s.sneak && !s.out) {
       setDialog('<div class="hint">' + head1 + sneakHint(s) + near + '</div>');
@@ -417,7 +465,7 @@
     }
     var patrol = !s.out && E.patrolHere(s) ? '<p class="note">🔦 地圖上的黃色扇形是主管的視線。室友有時會拜託你偷偷送東西，那時就要躲著走。</p>' : '';
     setDialog(
-      '<div class="hint">' + head1 + lock + near + note + patrol +
+      '<div class="hint">' + head1 + lock + near + (full ? note + patrol : compact) +
       '<div class="row-btns"><button class="btn sm" id="btn-skip">' + (s.out ? '提早休息' : '照表操課') + '</button></div></div>'
     );
     $('btn-skip').onclick = function () {
@@ -525,7 +573,7 @@
     openModal('<h2>🤫 跟' + esc(c.name) + '私下交易</h2>' +
       '<p>🍜 泡麵 <b>' + (s.items.noodle || 0) + '</b> 包・👂 風聲 <b>' + (s.heat || 0) + '</b>' + (s.debt ? '・💸 欠 ' + s.debt.amt + ' 包（第 ' + s.debt.due + ' 月底前還）' : '') + '</p>' +
       '<p class="note">每筆交易用掉這個時段，也會讓風聲變大：風聲越大越容易被記違規，到 ' + E.CFG.RAID_MIN + ' 以上可能被搜房。風聲每月自然少 ' + E.CFG.HEAT_DECAY + '。' +
-      (extra ? '作業時間交易比較容易被看到，風聲多 +' + extra + '。' : '') + '泡麵可以在合作社用勞作金買。</p>' + html, function (box) {
+      (extra ? '作業時間交易比較容易被看到，風聲多 +' + extra + '。' : '') + '泡麵可以在合作社用' + L.money + '買。</p>' + html, function (box) {
       each(box, '[data-offer]', function (b) {
         b.onclick = function () {
           closeModal();
@@ -653,6 +701,7 @@
     var range = res.reports.length > 1 ? '第 ' + res.from + '～' + res.to + ' 月' : '第 ' + res.from + ' 月';
     var next = state.out ? '出獄了！接下來是復出的日子。' : '第 ' + state.month + ' 月有事要發生了。';
     setDialog(head('sys', '快轉 ' + res.reports.length + ' 個月', range + '・照「' + (D.policies[state.ff.policy] || {}).name + '」過日子') +
+      (res.stopReason ? '<p class="note warn">⚠ ' + esc(res.stopReason) + '</p>' : '') +
       '<ul class="ff-list">' + res.reports.map(ffLine).join('') + '</ul>' +
       '<p class="sub">這段期間總共：</p>' + fmtDeltas(res.deltas) +
       '<p class="big">' + next + '</p>' +
@@ -693,7 +742,8 @@
       var t = D.traits.filter(function (x) { return x.id === id; })[0];
       return '<button class="choice pick" data-trait="' + id + '"><b>' + esc(t.name) + '</b><small class="lock">' + esc(t.desc) + '</small></button>';
     }).join('');
-    openModal('<h2>這一局的阿椅</h2><p class="note">從 3 張特質挑 1 張，整局有效。</p><div class="choices">' + cards + '</div>' +
+    openModal('<h2>這一局的阿椅</h2><p class="trait-intro">法官敲槌：' + E.CFG.TOTAL_MONTHS + ' 個月。在進去之前，你是什麼樣的人？</p>' +
+      '<p class="note">從 3 張特質挑 1 張，整局有效。</p><div class="choices">' + cards + '</div>' +
       (locked ? '<p class="note">還有 ' + locked + ' 張特質沒解鎖：拿到特定結局或成就就會開放（看結局圖鑑）。</p>' : ''), function (box) {
       each(box, '[data-trait]', function (b) {
         b.onclick = function () { closeModal(); onPick(b.dataset.trait); };
@@ -752,7 +802,7 @@
         var a = E.actionsOf(state)[p.act];
         if (!a) return;
         var title = a.icon + ' ' + a.name;
-        if (p.act === 'work' && !state.out) title += '（' + D.workshops[E.workshopOf(state)].name + '）';
+        if (p.act === 'work' && !state.out) title = a.icon + ' ' + workName(state);
         if (p.act === 'stream') title += '（翻車機率約 ' + Math.round(E.scandalChance(state) + 3) + '%／月）';
         ui.dialog = { type: 'confirm', act: { id: p.act }, who: 'ayi', title: title, text: a.hint };
       }
@@ -886,7 +936,7 @@
       ? '<p class="big good">🎉 升上' + E.GRADE_NAME[r.grade] + '！</p>'
       : '<p>累進進度：' + E.GRADE_NAME[r.grade] + (r.need ? '（' + r.gradePts + '/' + r.need + '）' : '（最高級）') + '</p>';
     var viol = r.violation
-      ? '<p class="bad">⚠ 違規被抓（機率 ' + r.riskPct + '%）：' + esc(r.violation) + '</p>'
+      ? '<p class="bad">⚠ 違規被抓（機率 ' + r.riskPct + '%）：' + esc(r.violation) + (r.violWhy ? '——' + esc(r.violWhy) : '') + '</p>'
       : '<p class="good">✔ 本月沒有違規（機率 ' + r.riskPct + '%）</p>';
     var ach = (r.newAch || []).map(function (id) {
       var a = D.achievements.filter(function (x) { return x.id === id; })[0];
@@ -1008,7 +1058,7 @@
         '<div class="shop-btns"><button class="btn sm" data-buy="' + id + '"' + (s.shopLock || s.money < it.price ? ' disabled' : '') + '>買</button>' +
         '<button class="btn sm" data-use="' + id + '"' + (s.shopLock || !have ? ' disabled' : '') + '>用</button></div></div>';
     }).join('');
-    openModal('<h2>合作社</h2><p>勞作金：<b>' + s.money + '</b> 元（買東西不用花行動）</p>' + lock + rows, function (box) {
+    openModal('<h2>合作社</h2><p>' + L.money + '：<b>' + s.money + '</b> 元（買東西不用花行動）</p>' + lock + rows, function (box) {
       each(box, '[data-buy]', function (b) {
         b.onclick = function () {
           var r = E.buy(state, b.dataset.buy);

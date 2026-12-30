@@ -208,6 +208,7 @@
     var time = 0;
     var stealth = null; // 潛行任務進行中的設定
     var SIGHT = { range: 4.5, angle: 38 }; // 沒任務時也畫視線（淡色）
+    var SPOT_FLASH = 0.3, spotFlash = 0; // 剛被看到時玩家身上閃紅圈
 
     function makeNpc(n) {
       return {
@@ -268,6 +269,8 @@
         stealth.meter = Math.max(0, stealth.meter - dt * 0.35);
       }
       stealth.seen = !!seenBy;
+      // 量表剛從 0 開始漲：閃一下提醒玩家
+      if (before <= 0 && stealth.meter > 0) spotFlash = SPOT_FLASH;
       if (stealth.meter >= 1) {
         stealth.meter = 1;
         var cb = stealth.onCaught;
@@ -293,9 +296,12 @@
         }
         ctx.closePath();
         var alert = n.alert > 0;
-        ctx.fillStyle = alert ? 'rgba(255,80,60,0.32)' : stealth ? 'rgba(255,214,70,0.30)' : 'rgba(255,214,70,0.13)';
+        // 淺色地板上也要看得到：填色加深，外框一律畫（沒任務時較淡）
+        ctx.fillStyle = alert ? 'rgba(255,70,50,0.38)' : stealth ? 'rgba(255,200,40,0.36)' : 'rgba(255,200,40,0.2)';
         ctx.fill();
-        if (stealth) { ctx.strokeStyle = alert ? 'rgba(255,90,70,0.7)' : 'rgba(255,214,70,0.55)'; ctx.lineWidth = 1; ctx.stroke(); }
+        ctx.strokeStyle = alert ? 'rgba(220,50,35,0.9)' : stealth ? 'rgba(215,145,10,0.85)' : 'rgba(215,150,20,0.45)';
+        ctx.lineWidth = stealth ? 1.6 : 1;
+        ctx.stroke();
       });
     }
 
@@ -353,6 +359,8 @@
       if (t.kind === 'npc') { var n = npcById(t.id); return n ? { x: n.x, y: n.y - 20 } : { x: 0, y: 0 }; }
       return { x: (t.prop.x + t.prop.w / 2) * T, y: (t.prop.y + t.prop.h / 2) * T };
     }
+    var NPC_NEAR = 48;   // 人物 1.5 格內優先
+    var PROP_EDGE = 32;  // 物件要比人「明顯更近」才會贏（物件量邊緣、人量中心，兩者不公平）
     function computeNear() {
       var best = null, bd = NEAR_DIST;
       interactables.forEach(function (p) {
@@ -360,12 +368,14 @@
         var d = distToRect(player.x, player.y, p.x * T, p.y * T, p.w * T, p.h * T);
         if (d <= bd) { bd = d; best = p; }
       });
-      var bestN = null;
+      var bestN = null, nd = NPC_NEAR;
       npcs.forEach(function (n) {
         var dx = n.x - player.x, dy = n.y - player.y;
         var d = Math.sqrt(dx * dx + dy * dy);
-        if (d <= bd) { bd = d; bestN = n; }
+        if (d <= nd) { nd = d; bestN = n; }
       });
+      // 室友就在旁邊時優先跟人互動；物件只有明顯更近才搶走
+      if (bestN && best && bd + PROP_EDGE < nd) bestN = null;
       var key = bestN ? 'npc:' + bestN.id : best ? 'prop:' + best.id : '';
       if (key !== nearKey) {
         nearKey = key;
@@ -408,11 +418,11 @@
       return startPathTo(goals, target);
     }
     function hitTest(wx, wy) {
-      // NPC 優先（身體大約在腳上方 0～44px）
+      // NPC 優先（範圍含頭和頭上的名牌：腳上方 0～64px）
       var best = null, bd = 1e9;
       npcs.forEach(function (n) {
-        if (Math.abs(wx - n.x) <= 17 && wy >= n.y - 48 && wy <= n.y + 8) {
-          var d = Math.abs(wx - n.x) + Math.abs(wy - (n.y - 20));
+        if (Math.abs(wx - n.x) <= 20 && wy >= n.y - 64 && wy <= n.y + 6) {
+          var d = Math.abs(wx - n.x) + Math.abs(wy - (n.y - 28));
           if (d < bd) { bd = d; best = npcTarget(n); }
         }
       });
@@ -813,6 +823,7 @@
       // 浮動文字
       for (var f = floats.length - 1; f >= 0; f--) { floats[f].t += dt; if (floats[f].t >= floats[f].life) floats.splice(f, 1); }
       if (tapMark) { tapMark.t -= dt; if (tapMark.t <= 0) tapMark = null; }
+      if (spotFlash > 0) spotFlash = Math.max(0, spotFlash - dt);
 
       // 攝影機平滑跟隨
       var tgt = camTarget();
@@ -890,6 +901,16 @@
         n.barkCd = BARK_CD;
       }
       if (n.alert > 0) n.alert -= dt;
+      // 玩家點了他、或走到 2 格內：停下來轉頭看你（主管照樣巡邏）
+      if (n.id !== 'guard') {
+        var tapped = path && path.target && path.target.kind === 'npc' && path.target.id === n.id;
+        if (tapped || pd < T * 2) {
+          n.hold = Math.max(n.hold, 2.5);
+          if (pd > 1) n.dir = dirFrom(pdx, pdy, n.dir);
+        }
+        // 潛行任務的收件人整段任務都待在原地
+        if (stealth && stealth.target === n.id) n.hold = Math.max(n.hold, 0.5);
+      }
       if (n.hold > 0) { n.hold -= dt; n.walking = false; return; }
       n.look = null;
       if (n.pts && n.pts.length) {
@@ -1018,7 +1039,8 @@
       // 人物（依 y 排序）
       var ents = [{ id: 'ayi', o: player, npc: false }];
       for (var i = 0; i < npcs.length; i++) ents.push({ id: npcs[i].id, o: npcs[i], npc: true });
-      ents.sort(function (a, b) { return a.o.y - b.o.y; });
+      // 玩家稍微優先：y 差 6px 以內時玩家畫在上面
+      ents.sort(function (a, b) { return (a.o.y + (a.npc ? 0 : 6)) - (b.o.y + (b.npc ? 0 : 6)); });
       var Art = G.Art;
       for (i = 0; i < ents.length; i++) {
         var e = ents[i].o;
@@ -1090,6 +1112,21 @@
           ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
           ctx.fillStyle = stealth.meter > 0.66 ? '#ff5a46' : '#ffd34d';
           ctx.fillRect(bx, by, bw * stealth.meter, 5);
+        }
+        // 剛被看到：玩家腳下紅圈擴散＋頭上「！」
+        if (spotFlash > 0) {
+          var sk = 1 - spotFlash / SPOT_FLASH;
+          ctx.strokeStyle = 'rgba(255,60,45,' + (0.95 * (1 - sk * 0.6)) + ')';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(player.x, player.y - 2, 14 + sk * 10, (14 + sk * 10) * 0.55, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.font = 'bold 18px ' + FONT;
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(30,10,10,0.9)';
+          ctx.fillStyle = '#ff5a46';
+          ctx.strokeText('！', player.x, player.y - 74 - sk * 4);
+          ctx.fillText('！', player.x, player.y - 74 - sk * 4);
         }
         watchers().forEach(function (g) {
           if (!(g.alert > 0)) return;

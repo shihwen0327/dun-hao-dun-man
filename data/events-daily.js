@@ -4,7 +4,7 @@
   var E = (D.events = D.events || []);
 
   E.push({
-    id: 'd_b_1', who: 'fan', chapter: [1, 2, 3], weight: 8, repeat: true, cooldown: 3,
+    id: 'd_b_1', who: 'fan', prisons: ['main'], chapter: [1, 2, 3], weight: 8, repeat: true, cooldown: 3,
     title: '晚間新聞轉到電競轉播',
     text: '晚間電視剛好轉到電競世界賽重播。\n小凱激動地指著螢幕：「椅哥！這是你當年打哭對面的那場！」\n舍房裡其他人都回頭看你。',
     choices: [
@@ -21,7 +21,7 @@
   });
 
   E.push({
-    id: 'd_b_2', who: 'roach', chapter: [1, 2, 3], weight: 8, repeat: true, cooldown: 4,
+    id: 'd_b_2', who: 'roach', chapter: [1, 2, 3], month: [2, 999], weight: 8, repeat: true, cooldown: 4,
     title: '有借有還，再借不難？',
     text: '蟑螂上個月跟你要了一包科學麵應急，至今絕口不提。\n你路過他床位，剛好看到那包麵安靜地躺在他枕頭下。',
     choices: [
@@ -55,7 +55,7 @@
   });
 
   E.push({
-    id: 'd_b_4', who: 'guard', chapter: [1, 2, 3], weight: 8, repeat: true, cooldown: 4,
+    id: 'd_b_4', who: 'guard', prisons: ['main'], chapter: [1, 2, 3], weight: 8, repeat: true, cooldown: 4,
     title: '臨時加班趕單',
     text: '主管拿著一疊急件走到工場中央：「上面有急單，今天全體留下來加班兩小時！」\n周圍響起一片哀號聲。',
     choices: [
@@ -89,7 +89,7 @@
   });
 
   E.push({
-    id: 'd_b_6', who: 'sys', chapter: [1, 2, 3], weight: 8, repeat: true, cooldown: 4,
+    id: 'd_b_6', who: 'sys', prisons: ['main'], chapter: [1, 2, 3], weight: 8, repeat: true, cooldown: 4,
     title: '悶熱的夏夜',
     text: '夏夜的舍房裡悶熱如蒸籠，電風扇轉呀轉，吹出的風都是溫的。\n你翻來覆去數了兩百隻電子羊，還是滿身大汗。',
     choices: [
@@ -123,7 +123,7 @@
   });
 
   E.push({
-    id: 'd_b_8', who: 'kai', chapter: [1, 2, 3], weight: 8, repeat: true, cooldown: 4,
+    id: 'd_b_8', who: 'kai', chapter: [1, 2, 3], month: [2, 999], weight: 8, repeat: true, cooldown: 4,
     title: '紙上談兵的手速課',
     text: '小凱湊過來，神神秘秘地遞上一張紙條，上面畫著複雜的按鍵組合：\n「椅哥，上次看你比的手勢到底是什麼意思？教我一下嘛。」',
     choices: [
@@ -223,7 +223,7 @@
         result: '原來不想知道，也是一種本事。' }
     ] });
 
-  daily({ id: 'd_a_7', who: 'guard', title: '雨天不放封',
+  daily({ id: 'd_a_7', who: 'guard', prisons: ['main'], title: '雨天不放封',
     text: '下雨了，今天的戶外活動取消。\n舍房裡六個大男人，加上一台只有三個頻道的電視。',
     choices: [
       { text: '在走廊做伏地挺身', fx: { stamina: 3, mood: 1, aff: { big: 3 } },
@@ -234,7 +234,7 @@
         result: '醒來發現雨停了。也發現晚餐吃過了。' }
     ] });
 
-  daily({ id: 'd_a_8', who: 'guard', title: '臨時搬運工',
+  daily({ id: 'd_a_8', who: 'guard', prisons: ['main'], title: '臨時搬運工',
     text: '主管點名：「3 號床，你過來，幫忙把這些書搬去圖書室。」\n總共二十箱。',
     choices: [
       { text: '扛起來就走', fx: { stamina: -5, edu: 2, social: 1 },
@@ -245,7 +245,7 @@
         result: '主管：「算你多一次機會不被記。」你決定閉嘴搬。' }
     ] });
 
-  daily({ id: 'd_a_9', who: 'ayi', title: '決賽重播的夢',
+  daily({ id: 'd_a_9', who: 'ayi', prisons: ['main'], title: '決賽重播的夢',
     text: '你又夢到那場決賽。最後一波，你按下了按鍵——\n然後醒了。天花板，還是 47 道裂痕。',
     choices: [
       { text: '在筆記本寫下夢裡的打法', fx: { plan: 4, mood: -1 },

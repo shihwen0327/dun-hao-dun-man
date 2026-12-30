@@ -135,7 +135,7 @@
     ]
   });
   E.push({
-    id: 'rel_roach_lao_2', who: 'sys', chainOnly: true, title: '格子畫好了', text: '老董在架子上貼了姓名紙條，蟑螂把自己的那格畫成地圖。\n你被叫來評理。',
+    id: 'rel_roach_lao_2', who: 'sys', prisons: ['main'], chainOnly: true, title: '格子畫好了', text: '老董在架子上貼了姓名紙條，蟑螂把自己的那格畫成地圖。\n你被叫來評理。',
     choices: [
       { text: '照房規撕掉多畫的部分', fx: { edu: 2, aff: { lao: 5, roach: -3 } }, result: '蟑螂說你缺乏藝術眼光。老董說你終於有眼光。' },
       { text: '讓地圖留著，但不能越線', fx: { social: 3, aff: { lao: 3, roach: 3 } }, result: '地圖變成架子的導覽圖。沒人承認這是和解。' }
@@ -150,7 +150,7 @@
     ]
   });
   E.push({
-    id: 'rel_roach_bo_2', who: 'sys', chainOnly: true, title: '價目表與火候', text: '阿伯寫了張「今日麵價」，蟑螂在旁邊加註「看供需」。\n你被推去當校稿。',
+    id: 'rel_roach_bo_2', who: 'sys', prisons: ['main'], chainOnly: true, title: '價目表與火候', text: '阿伯寫了張「今日麵價」，蟑螂在旁邊加註「看供需」。\n你被推去當校稿。',
     choices: [
       { text: '把價目表改成輪流請客', fx: { social: 3, aff: { bo: 4, roach: 4 } }, result: '兩人都說自己沒請客。那張表還是被留下來。' },
       { text: '刪掉行情欄，只留煮麵時間', fx: { edu: 2, mood: 2, aff: { bo: 5, roach: -2 } }, result: '阿伯滿意火候，蟑螂滿意紙張。各自得到一點。' }

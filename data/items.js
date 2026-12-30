@@ -27,8 +27,9 @@
     byAction: { gym: 'gym' },
     byWorkshop: { bag: 'bag', laundry: 'laundry', cellbag: 'bag' }, // 食品工場暫時沒有小遊戲
     perf: {
-      work: { great: { moneyMul: 1.5, work: 1, mood: 2 }, bad: { moneyMul: 0.6, mood: -2, edu: -1 } },
-      gym: { great: { stamina: 4, mood: 3 }, bad: { stamina: -4, mood: -2 } }
+      // 表現差不會比跳過更糟（只少一點心情），表現好有明顯加成：鼓勵玩小遊戲
+      work: { great: { moneyMul: 1.5, work: 1, mood: 2 }, bad: { mood: -1 } },
+      gym: { great: { stamina: 4, mood: 3 }, bad: { mood: -1 } }
     },
     label: { great: '很好', ok: '普通', bad: '不太行' }
   };

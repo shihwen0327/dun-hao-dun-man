@@ -71,6 +71,10 @@
     FAC_DOMINANT: 20, // 勢力差多少算占上風
     FAC_PROTECT: 4, // 有人罩：每月違規機率 −4%
     FAC_EVENT_CHANCE: 25, // 有人罩／被排擠事件每月機率
+    // 合作社：真實監所有每週消費上限，遊戲簡化成每月
+    SHOP_CAP: 300, // 每月最多花 300 元
+    USE_CAP: 6, // 自費物品每月最多用 6 次
+    FF_STOP_VIOL: 2, // 快轉中被記到 2 次違規就停下來
     KEY_EVENTS_EXTRA: 30, // 關鍵月份多一個事件的機率（%）：事件集中在親手玩的月份
     CHAPTERS: [
       { id: 1, name: '新收適應', from: 1, to: 6 },
@@ -82,7 +86,7 @@
 
   var LABELS = {
     stamina: '體力', mood: '心情', social: '人際', edu: '教化', mouth: '嘴砲', fans: '粉絲',
-    money: '勞作金', plan: '企劃', risk: '違規風險', viol: '違規', work: '作業分', heat: '風聲'
+    money: '保管金', plan: '企劃', risk: '違規風險', viol: '違規', work: '作業分', heat: '風聲'
   };
   var REASON_NAME = { far: '超額收容機動移監', viol: '違規太多移嚴管', farm: '入選外役監', back: '移回原監', kicked: '外役監違規退回' };
   var GRADE_NAME = { 4: '第四級', 3: '第三級', 2: '第二級', 1: '第一級' };
@@ -114,7 +118,7 @@
   }
 
   function freshMonth() {
-    return { talks: 0, studies: 0, work: 0, workBonus: 0, risk: 0, violated: false, earned: 0, letters: 0 };
+    return { talks: 0, studies: 0, work: 0, workBonus: 0, risk: 0, violated: false, earned: 0, letters: 0, spent: 0, used: 0 };
   }
 
   /* ───── 建立新遊戲 ───── */
@@ -255,7 +259,7 @@
       return { ok: false, reason: '需要「' + (D.items[req.item] ? D.items[req.item].name : req.item) + '」' };
     }
     if (req.money) {
-      if (req.money.gte != null && s.money < req.money.gte) return { ok: false, reason: '勞作金需 ' + req.money.gte + ' 元' };
+      if (req.money.gte != null && s.money < req.money.gte) return { ok: false, reason: '保管金需 ' + req.money.gte + ' 元' };
     }
     if (req.stat) {
       for (var k in req.stat) {
@@ -433,7 +437,7 @@
   /* 一路快轉到下一個關鍵月份；回傳每個月的月報和總變化 */
   function fastForward(s) {
     if (s.phase !== 'plan' || s.key || s.out) return null;
-    var before = snapshot(s), reports = [], from = s.month;
+    var before = snapshot(s), reports = [], from = s.month, v0 = s.violations, stopReason = null;
     while (s.phase === 'plan' && !s.key && !s.out && reports.length < CFG.FF_MAX) {
       var g = 0;
       while (s.phase === 'plan' && g++ < 8) {
@@ -445,10 +449,14 @@
       if (s.phase !== 'summary') break;
       reports.push(s.report);
       nextMonth(s);
+      // 快轉中被記太多次違規，或下個月要移監：停下來讓玩家自己處理
+      if (s.out) break;
+      if (s.violations - v0 >= CFG.FF_STOP_VIOL) { stopReason = '快轉期間被記了 ' + (s.violations - v0) + ' 次違規，先停下來，這個月自己來。'; s.key = true; }
+      else if (s.tr && s.tr.next && !s.out) { stopReason = '收到移監通知，這個月自己來。'; s.key = true; }
     }
     var after = snapshot(s), deltas = {};
     Object.keys(after).forEach(function (k) { if (after[k] !== before[k]) deltas[k] = after[k] - before[k]; });
-    return { from: from, to: from + reports.length - 1, reports: reports, deltas: deltas };
+    return { from: from, to: from + reports.length - 1, reports: reports, deltas: deltas, stopReason: stopReason };
   }
 
   /* 病舍：當月行動作廢，數值拉回 40，然後照常發生事件 */
@@ -791,7 +799,7 @@
       if (!of) return { ok: false, reason: '要選一筆交易' };
       return offerOk(s, of);
     }
-    if (a.cost && s.money < a.cost) return { ok: false, reason: '勞作金不足' };
+    if (a.cost && s.money < a.cost) return { ok: false, reason: '保管金不足' };
     var slot = slotNow(s);
     if (slot && slot.acts.indexOf(id) < 0) return { ok: false, reason: slot.name + '時段不能' + a.name };
     if (slot && id === 'talk' && target && talkTargets(s).indexOf(target) < 0) {
@@ -1309,6 +1317,19 @@
     return clamp((CFG.RISK_BASE + traitMod(s, 'risk') + (s.out ? 0 : (s.heat || 0) * CFG.HEAT_RISK) + (facStatus(s) && facStatus(s).standing === 'protected' ? -CFG.FAC_PROTECT : 0) + s.stats.mouth * CFG.RISK_PER_MOUTH + s.m.talks * CFG.RISK_PER_TALK + s.m.risk) * mul, 0, CFG.RISK_MAX);
   }
 
+  /* 違規被抓的原因：挑這個月風險裡占最多的那一項 */
+  function violationWhy(s) {
+    var parts = [
+      [s.m.talks * CFG.RISK_PER_TALK, '聊天聊太多，被主管盯上'],
+      [s.m.risk, '摸魚或私下的小動作被看到'],
+      [(s.heat || 0) * CFG.HEAT_RISK, '風聲太大，主管特別注意你'],
+      [s.stats.mouth * CFG.RISK_PER_MOUTH, '嘴太賤，跟人起口角'],
+      [CFG.RISK_BASE + traitMod(s, 'risk'), '內務沒整理好，被抓小毛病']
+    ];
+    parts.sort(function (a, b) { return b[0] - a[0]; });
+    return parts[0][1];
+  }
+
   function endMonth(s) {
     if (s.m.letters) { s.letterMonths.push(s.month); if (s.letterMonths.length > 12) s.letterMonths.shift(); }
     if (s.out) return endMonthOut(s);
@@ -1320,6 +1341,7 @@
       var r = rand(s);
       var type = r < 0.6 ? 'warn' : r < 0.9 ? 'shop' : 'iso';
       rep.violation = registerViolation(s, type);
+      rep.violWhy = violationWhy(s);
       if (type === 'iso') s.stats.mood = clamp(s.stats.mood - 10, 0, 100);
     }
 
@@ -1635,8 +1657,10 @@
     var it = D.items[id];
     if (!it) return { ok: false, reason: '沒有這個商品' };
     if (s.shopLock > 0) return { ok: false, reason: '違規中，暫停使用合作社' };
-    if (s.money < it.price) return { ok: false, reason: '勞作金不足' };
+    if (s.money < it.price) return { ok: false, reason: '保管金不足' };
+    if (!s.out && (s.m.spent || 0) + it.price > CFG.SHOP_CAP) return { ok: false, reason: '這個月合作社額度用完了（每月 ' + CFG.SHOP_CAP + ' 元）' };
     s.money -= it.price;
+    s.m.spent = (s.m.spent || 0) + it.price;
     s.items[id] = (s.items[id] || 0) + 1;
     return { ok: true, deltas: { money: -it.price, item: (function () { var o = {}; o[id] = 1; return o; })() } };
   }
@@ -1645,6 +1669,8 @@
     var it = D.items[id];
     if (!it || !(s.items[id] > 0)) return { ok: false, reason: '沒有這個道具' };
     if (s.shopLock > 0) return { ok: false, reason: '違規中，暫停使用自費物品' };
+    if (!s.out && (s.m.used || 0) >= CFG.USE_CAP) return { ok: false, reason: '這個月吃夠了，留著下個月（每月 ' + CFG.USE_CAP + ' 次）' };
+    s.m.used = (s.m.used || 0) + 1;
     s.items[id]--;
     var d = applyFx(s, it.fx, {});
     d.item = {};

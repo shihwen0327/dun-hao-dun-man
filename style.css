@@ -58,7 +58,8 @@ h1 { font-size: 2.2rem; letter-spacing: .2em; color: var(--accent); text-shadow:
 .row-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; flex-wrap: wrap; }
 
 /* ───── 遊戲畫面：上 HUD、中地圖、下對話框 ───── */
-#game { height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding: 6px 6px max(6px, env(safe-area-inset-bottom)); gap: 5px; }
+#game { --dlg-h: clamp(140px, 27vh, 230px); --dlg-big: clamp(250px, 56vh, 520px);
+  height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding: 6px 6px max(6px, env(safe-area-inset-bottom)); gap: 5px; }
 #hud { flex: none; background: var(--panel); border: 2px solid var(--line); border-radius: var(--radius); padding: 6px 8px; }
 .hud-top { display: flex; align-items: center; gap: 8px; }
 .hud-month { font-size: 1.1rem; font-weight: 700; color: var(--accent); white-space: nowrap; }
@@ -87,8 +88,8 @@ h1 { font-size: 2.2rem; letter-spacing: .2em; color: var(--accent); text-shadow:
 .stat-fans .fill { background: #ff7eb6; }
 .stat.low .stat-label, .stat.low .stat-val { color: var(--bad); font-weight: 700; }
 
-.delta { position: absolute; right: -2px; top: -12px; font-style: normal; font-weight: 700; font-size: .78rem; opacity: 0; pointer-events: none;
-  text-shadow: 1px 1px 0 #000, -1px -1px 0 #000; z-index: 2; }
+.delta { position: absolute; right: -2px; top: -1px; font-style: normal; font-weight: 700; font-size: .7rem; line-height: 1.3; opacity: 0; pointer-events: none;
+  background: #11131a; border-radius: 4px; padding: 0 3px; z-index: 2; }
 .delta.up { color: var(--good); }
 .delta.down { color: var(--bad); }
 .delta.neutral { color: var(--neutral); }
@@ -110,28 +111,46 @@ h1 { font-size: 2.2rem; letter-spacing: .2em; color: var(--accent); text-shadow:
 .slot.locked { background: repeating-linear-gradient(45deg, #2a1d1d 0 6px, #351f1f 6px 12px); color: var(--bad); border-color: #5a2b2b; }
 
 /* 地圖 */
-#stage { position: relative; flex: 1 1 auto; min-height: 180px; border: 2px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #14161c; }
+#stage { position: relative; flex: 1 1 auto; min-height: 160px; border: 2px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #14161c; }
 #world { position: absolute; inset: 0; width: 100%; height: 100%; }
 .tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; z-index: 3; }
 .tools button { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .25); background: rgba(20, 22, 28, .72);
   font-size: 1rem; line-height: 1; padding: 0; }
-.joy { position: absolute; left: 12px; bottom: 12px; width: 96px; height: 96px; border-radius: 50%; z-index: 3;
-  background: rgba(20, 22, 28, .45); border: 2px solid rgba(255, 255, 255, .25); touch-action: none; }
-.joy .knob { position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; margin: -21px 0 0 -21px; border-radius: 50%;
-  background: rgba(240, 196, 25, .85); border: 2px solid #b8930c; pointer-events: none; }
-.act-btn { position: absolute; right: 12px; bottom: 14px; z-index: 3; max-width: 55%; min-width: 84px; min-height: 52px; padding: 6px 14px;
-  border-radius: 26px; border: 3px solid #b8930c; background: var(--accent); color: #1b1d24; font-weight: 700; font-size: .9rem;
+.joy { position: absolute; left: 6px; bottom: 6px; width: 72px; height: 72px; border-radius: 50%; z-index: 3; opacity: .6;
+  background: rgba(20, 22, 28, .35); border: 2px solid rgba(255, 255, 255, .22); touch-action: none; transition: opacity .15s; }
+.joy:active { opacity: .9; }
+.joy .knob { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%;
+  background: rgba(240, 196, 25, .8); border: 2px solid #b8930c; pointer-events: none; }
+.act-btn { position: absolute; right: 6px; bottom: 6px; z-index: 3; max-width: 50%; min-width: 72px; min-height: 42px; padding: 4px 12px;
+  border-radius: 22px; border: 3px solid #b8930c; background: var(--accent); color: #1b1d24; font-weight: 700; font-size: .9rem;
   box-shadow: 0 3px 0 #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.act-btn:disabled { background: rgba(47, 51, 64, .85); color: var(--muted); border-color: var(--line); opacity: 1; }
+.act-btn:disabled { background: rgba(47, 51, 64, .6); color: var(--muted); border-color: var(--line); opacity: .75; }
+
+/* 數值變化：地圖上方一排小籌碼，不疊在頭上 */
+.delta-row { position: absolute; left: 6px; right: 6px; top: 46px; z-index: 4; display: flex; flex-wrap: wrap; justify-content: center; gap: 3px;
+  pointer-events: none; opacity: 0; }
+.delta-row .chip { font-size: .72rem; padding: 0 6px; background-clip: padding-box; box-shadow: 0 1px 0 #000; }
+.delta-row.show { animation: chips 2.6s ease-out forwards; }
+@keyframes chips {
+  0% { opacity: 0; transform: translateY(-4px); }
+  10% { opacity: 1; transform: translateY(0); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
 #stage.busy .joy, #stage.busy .act-btn { display: none; }
 @media (hover: hover) and (pointer: fine) {
   .joy { display: none; } /* 電腦用鍵盤或滑鼠點，不顯示搖桿 */
 }
 
 /* 對話框（事件區） */
-#dialog { flex: none; max-height: 34vh; overflow-y: auto; background: var(--panel); border: 2px solid var(--line); border-radius: var(--radius);
+/* 固定高度，內容多就在裡面捲動，地圖大小不會跟著跳 */
+#dialog { flex: none; position: relative; z-index: 5; height: var(--dlg-h); overflow-y: auto; background: var(--panel); border: 2px solid var(--line); border-radius: var(--radius);
   padding: 8px 10px; -webkit-overflow-scrolling: touch; }
-#dialog.big { max-height: 58vh; border-color: #6a7390; }
+/* 大事件：往上蓋住地圖下半部，但不改變地圖的版面大小 */
+#dialog.big { height: var(--dlg-big); margin-top: calc(var(--dlg-h) - var(--dlg-big)); border-color: #6a7390;
+  box-shadow: 0 -6px 16px rgba(0, 0, 0, .55); }
+.hint .acts { font-size: .8rem; color: var(--text); }
+.trait-intro { font-size: .95rem; margin: 0 0 6px; padding: 6px 8px; background: #11131a; border-left: 3px solid var(--accent); border-radius: 4px; }
 .hint p { font-size: .88rem; }
 .near { color: var(--accent); }
 .ev-head { display: flex; gap: 10px; align-items: center; margin-bottom: 4px; }
@@ -279,3 +298,5 @@ textarea { width: 100%; margin-top: 8px; background: #11131a; color: var(--text)
 .sneak-box { background: var(--panel2); border: 2px dashed var(--accent); border-radius: var(--radius); padding: 6px 8px; margin: 6px 0; }
 .sneak-box b { display: block; }
 .sneak-box small { display: block; color: var(--muted); font-size: .78rem; margin: 3px 0 6px; }
+
+.near:empty { display: none; }

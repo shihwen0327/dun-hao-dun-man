@@ -132,7 +132,7 @@ test('一次做一個行動：打屁加好感、錢不夠不能寫信、體力�
   assert.strictEqual(s.money, 5);
 });
 
-test('小遊戲表現：很好加成、不太行打折、普通或跳過照一般', () => {
+test('小遊戲表現：很好加成；不太行也不會比跳過賺得少（只少一點心情）', () => {
   const s = E.newState(31);
   E.choose(s, 0); // 摺紙袋工場，每次 80 元
   assert.strictEqual(E.minigameFor(s, 'work'), 'bag');
@@ -141,9 +141,10 @@ test('小遊戲表現：很好加成、不太行打折、普通或跳過照一�
   assert.strictEqual(E.actionFx(s, { id: 'work' }).money, 80);
   assert.strictEqual(E.actionFx(s, { id: 'work', perf: 'ok' }).money, 80);
   assert.strictEqual(E.actionFx(s, { id: 'work', perf: 'great' }).money, 120);
-  assert.strictEqual(E.actionFx(s, { id: 'work', perf: 'bad' }).money, 48);
+  assert.strictEqual(E.actionFx(s, { id: 'work', perf: 'bad' }).money, 80, '表現差也不比跳過少');
+  assert.ok(E.actionFx(s, { id: 'work', perf: 'bad' }).mood < E.actionFx(s, { id: 'work' }).mood);
   assert.strictEqual(E.actionFx(s, { id: 'gym', perf: 'great' }).stamina, 12);
-  assert.strictEqual(E.actionFx(s, { id: 'gym', perf: 'bad' }).stamina, 4);
+  assert.strictEqual(E.actionFx(s, { id: 'gym', perf: 'bad' }).stamina, 8);
   // 很好會加本月作業分
   E.doAction(s, { id: 'work', perf: 'great' });
   assert.strictEqual(s.m.workBonus, 1);
@@ -1117,4 +1118,51 @@ test('潛行：任何月份、種子產生的任務，收件人都存在而且�
       });
     }
   }
+});
+
+/* ───── 試玩後的調整 ───── */
+
+test('合作社：每月有消費上限和使用次數上限，下個月重置', () => {
+  const s = stateAt(10, 3);
+  s.phase = 'plan'; s.actions = []; s.money = 5000;
+  let bought = 0;
+  while (E.buy(s, 'noodle').ok) bought++;
+  assert.strictEqual(bought, Math.floor(E.CFG.SHOP_CAP / D.items.noodle.price));
+  assert.match(E.buy(s, 'snack').reason || '', /額度/);
+  s.items.coffee = 20;
+  let used = 0;
+  while (E.useItem(s, 'coffee').ok) used++;
+  assert.strictEqual(used, E.CFG.USE_CAP);
+  E.skipRest(s);
+  while (s.phase === 'events') E.choose(s, E.choicesOf(s, E.currentEvent(s)).find((c) => c.ok && !c.duel).index);
+  E.nextMonth(s);
+  assert.ok(E.buy(s, 'snack').ok, '新的月份額度重置');
+});
+
+test('違規被抓會說原因；快轉中被記 2 次違規會停下來', () => {
+  let s = null;
+  for (let seed = 1; seed < 40; seed++) {
+    const x = stateAt(10, 3);
+    x.rng = seed * 97;
+    x.phase = 'plan'; x.actions = [];
+    x.stats.mouth = 0; x.heat = 0;
+    x.m.risk = 200; // 風險幾乎都來自小動作
+    E.skipRest(x);
+    while (x.phase === 'events') E.choose(x, E.choicesOf(x, E.currentEvent(x)).find((c) => c.ok && !c.duel).index);
+    if (x.report && x.report.violation) { s = x; break; }
+  }
+  assert.ok(s, '應該有被抓的月份');
+  assert.match(s.report.violWhy, /小動作/);
+  // 快轉：讓每個月都很容易違規
+  let stopped = null;
+  for (let seed = 1; seed < 30 && !stopped; seed++) {
+    const t = E.newState(seed, { trait: 'ego' });
+    while (t.phase === 'events') E.choose(t, 0);
+    t.month = 12; t.phase = 'plan'; t.actions = []; t.key = false; t.stats.mouth = 100; t.heat = 100;
+    const r = E.fastForward(t);
+    if (r && r.stopReason) stopped = { r, t };
+  }
+  assert.ok(stopped, '應該會因為違規停下來');
+  assert.match(stopped.r.stopReason, /違規|移監/);
+  assert.strictEqual(stopped.t.key, true);
 });
