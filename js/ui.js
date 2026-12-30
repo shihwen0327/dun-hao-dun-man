@@ -126,11 +126,18 @@ var _T = (typeof window !== 'undefined' ? window : globalThis)._T || function (s
     var terms = Object.keys(D.glossary || {});
     if (!terms.length) { glRe = false; return glRe; }
     terms.sort(function (a, b) { return b.length - a.length; });
-    glRe = new RegExp(terms.map(function (t) { return GL_PAT[t] || t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|'), 'g');
+    // 英文等拼音文字：不分大小寫、只比對完整單字（不然 cell 會標到 cellmate 裡面）
+    var latin = G.I18N && G.I18N.lang === 'en';
+    glRe = new RegExp(terms.map(function (t) {
+      var p = GL_PAT[t] || t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return latin ? '\\b' + p + '\\b' : p;
+    }).join('|'), latin ? 'gi' : 'g');
     return glRe;
   }
   function glTerm(match) {
     if (D.glossary[match]) return match;
+    var lower = String(match).toLowerCase();
+    for (var g in D.glossary) if (g.toLowerCase() === lower) return g;
     for (var k in GL_PAT) if (new RegExp('^' + GL_PAT[k] + '$').test(match)) return k;
     return null;
   }
@@ -201,6 +208,19 @@ var _T = (typeof window !== 'undefined' ? window : globalThis)._T || function (s
     if (el) { e.stopPropagation(); glShow(el); return; }
     glHide();
   }, true);
+  /* 電腦版：視窗裡的選項（特質、作息方針、合作社…）也能按數字鍵 1～9 選；事件區的數字鍵由 onKey 處理 */
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    var n = /^[1-9]$/.test(e.key) ? +e.key : 0;
+    if (!n) return;
+    var a = document.activeElement;
+    if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable)) return;
+    var modal = $('modal');
+    if (!modal || modal.classList.contains('hidden') || (G.Minigames && G.Minigames.isOpen())) return;
+    var list = modal.querySelectorAll('.choices .choice');
+    var btn = list[n - 1];
+    if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
+  });
   document.addEventListener('keydown', function (e) {
     var el = document.activeElement;
     if (el && el.classList && el.classList.contains('gl') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); glShow(el); }
@@ -1704,6 +1724,7 @@ var _T = (typeof window !== 'undefined' ? window : globalThis)._T || function (s
     if (I) {
       I.translateDom(document.body);
       document.title = _T('蹲好蹲滿');
+    if ($('btn-act')) $('btn-act').setAttribute('data-key', _T('空白鍵'));
       var sel = $('lang-sel');
       if (sel) {
         sel.innerHTML = Object.keys(I.LANGS).map(function (k) { return '<option value="' + k + '"' + (k === I.lang ? ' selected' : '') + '>' + I.LANGS[k] + '</option>'; }).join('');

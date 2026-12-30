@@ -688,7 +688,8 @@ var _T = (typeof window !== 'undefined' ? window : globalThis)._T || function (s
       if (canvas.height !== bh) canvas.height = bh;
       var widthChanged = w !== view.cssW || dpr !== view.dpr;
       view.cssW = w; view.cssH = h; view.dpr = dpr;
-      view.zoom = w / (VIEW_TILES * T);
+      // 電腦寬螢幕多看幾格（不然一格會放得很大）；手機維持 11 格
+      view.zoom = w / (Math.max(VIEW_TILES, Math.min(17, Math.round(w / 56))) * T);
       if (widthChanged) buildStatic();
       clampCam(true);
       if (!running) draw();

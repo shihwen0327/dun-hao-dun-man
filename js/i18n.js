@@ -34,6 +34,8 @@
     lang: lang,
     LANGS: LANGS,
     dict: null,
+    /* 給測試用：不重新載入頁面，直接換語言（字典要先載入） */
+    force: function (l) { lang = l; I.lang = l; I.dict = null; },
     set: function (l) {
       if (!LANGS[l]) return;
       try { G.localStorage.setItem(KEY, l); } catch (e) { /* 無痕模式 */ }
