@@ -58,7 +58,7 @@
 
     // 1. 說明畫面
     body.innerHTML = '<div class="mg-intro">' +
-      String(def.intro || '').split('\n').map(function (l) { return '<p>' + esc(l) + '</p>'; }).join('') +
+      String(def.intro || '').replace(/阿椅/g, (G.GAME_DATA && G.GAME_DATA.characters.ayi.name) || '阿椅').split('\n').map(function (l) { return '<p>' + esc(l) + '</p>'; }).join('') +
       '<p class="mg-note">表現很好：收穫加成｜表現差：收穫打折｜跳過：照一般效果算</p>' +
       '<div class="mg-btns"><button class="btn" data-mg="skip">跳過</button>' +
       '<button class="btn primary" data-mg="go">開始！</button></div></div>';

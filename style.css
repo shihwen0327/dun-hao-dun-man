@@ -302,3 +302,5 @@ textarea { width: 100%; margin-top: 8px; background: #11131a; color: var(--text)
 .near:empty { display: none; }
 .dcard.tired { opacity: .6; }
 .dcard.tired small { color: #f0a060; }
+.name-row { display: block; margin: 8px 0; font-weight: bold; }
+.name-row input { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; font-size: 18px; border-radius: 8px; border: 2px solid #e8b931; background: #1d2230; color: #fff; box-sizing: border-box; }

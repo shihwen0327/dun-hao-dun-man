@@ -125,6 +125,12 @@
 
   /* ───── 建立新遊戲 ───── */
   /* opts.trait：開局特質代號（data/runs.js）；opts.classic：每個月都親手玩（不快轉，測試用） */
+  /* 主角名字：玩家自己取，空白就用預設「阿椅」，最多 8 個字 */
+  var DEFAULT_NAME = '阿椅';
+  function cleanName(n) {
+    n = String(n == null ? '' : n).replace(/[<>&"'{}\n\r\t]/g, '').trim();
+    return Array.from(n).slice(0, 8).join('') || DEFAULT_NAME;
+  }
   function newState(seed, opts) {
     opts = opts || {};
     if (seed == null) seed = (Math.random() * 2147483647) | 0;
@@ -134,7 +140,8 @@
       if (c.mate) mates[id] = { aff: c.startAff || 30, arc: 0 };
     });
     var s = {
-      v: 8,
+      v: 9,
+      name: cleanName(opts.name),
       seed: seed,
       rng: seed,
       month: 1,
@@ -1042,7 +1049,7 @@
   function textOf(s, ev) { return fill(s, ev.text); }
   function fill(s, str) {
     var p = prisonOf(s);
-    return String(str || '').replace(/\{paroleLast\}/g, s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)).replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s))
+    return String(str || '').replace(/阿椅|\{name\}/g, s.name || DEFAULT_NAME).replace(/\{paroleLast\}/g, s.parole.lastRate != null ? s.parole.lastRate : paroleRate(s)).replace(/\{rate\}/g, paroleRate(s)).replace(/\{left\}/g, sentenceLeft(s))
       .replace(/\{farmRate\}/g, s.tr ? farmRate(s) : '').replace(/\{farmLast\}/g, s.tr ? s.tr.lastRate : '')
       .replace(/\{prison\}/g, p ? p.name : '')
       .replace(/\{broker\}/g, (s.debt && D.characters[s.debt.from] ? D.characters[s.debt.from].name : (brokerOf(s) ? D.characters[brokerOf(s)].name : '中間人')))
@@ -1708,7 +1715,7 @@
     prisonOf: prisonOf, workshopOf: workshopOf, scheduleOf: scheduleOf, slotNow: slotNow, areaOf: areaOf,
     talkTargets: talkTargets, farmRate: farmRate, farmEligible: farmEligible, transfer: transfer, prisonOk: prisonOk,
     planTransfer: planTransfer,
-    decideEnding: decideEnding, release: release,
+    decideEnding: decideEnding, release: release, fill: fill, cleanName: cleanName, DEFAULT_NAME: DEFAULT_NAME,
     textOf: textOf, fill: fill, finish: finish,
     checkReq: checkReq, canDoAction: canDoAction, actionFx: actionFx, minigameFor: minigameFor,
     submitActions: submitActions, doAction: doAction, skipRest: skipRest, resolveSick: resolveSick,

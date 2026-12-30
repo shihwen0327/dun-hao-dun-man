@@ -1,5 +1,6 @@
 (function (G) {
   'use strict';
+  function nm() { var c = G.GAME_DATA && G.GAME_DATA.characters; return (c && c.ayi && c.ayi.name) || '阿椅'; }
   G.Minigames.register('laundry', {
     title: '洗衣分類',
     intro: '阿椅在監所洗衣間分好衣物，別讓白衣染色。\n按白色籃或深色籃，把衣物送回正確位置。\n二十秒內分類越多越好，冠軍別只會嘴。',
@@ -60,7 +61,7 @@
       var card = el('div', 'mg-laundry-card');
       var garment = el('div', 'mg-laundry-garment');
       var name = el('div', 'mg-laundry-name');
-      var feedback = el('div', 'mg-laundry-feedback', '阿椅：世界冠軍的手速，開始了。');
+      var feedback = el('div', 'mg-laundry-feedback', nm() + '：世界冠軍的手速，開始了。');
       var controls = el('div', 'mg-laundry-controls');
       var whiteButton = el('button', 'mg-laundry-btn', '⬅ 白色籃');
       var darkButton = el('button', 'mg-laundry-btn', '深色籃 ➡');
@@ -95,7 +96,7 @@
           correctLabel.textContent = '分對 ' + correct + ' 件';
           panel.className = 'mg-laundry-panel mg-laundry-good';
           card.className = 'mg-laundry-card mg-laundry-' + (white ? 'left' : 'right');
-          feedback.textContent = '阿椅：這手分類有冠軍味。';
+          feedback.textContent = nm() + '：這手分類有冠軍味。';
           slideTimer = setTimeout(function () {
             slideTimer = null;
             if (stopped) return;

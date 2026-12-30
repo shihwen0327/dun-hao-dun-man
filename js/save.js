@@ -7,7 +7,7 @@
  */
 (function (G) {
   'use strict';
-  var VERSION = 8;
+  var VERSION = 9;
   var PREFIX = 'dhdm_';
   var CODE_HEAD = 'DHDM';
 
@@ -109,6 +109,10 @@
       st.counts.sneaks = st.counts.sneaks || 0;
       st.counts.sneakOk = st.counts.sneakOk || 0;
       return st;
+    },
+    8: function (st) {
+      st.name = st.name || '阿椅'; // v9：主角可以自己取名
+      return st;
     }
   };
 
@@ -196,6 +200,12 @@
     if (m.endings.indexOf(id) < 0) m.endings.push(id);
     saveMeta(m);
   }
+  /* 上次取的名字（記在 meta，下次開新局預填） */
+  function lastName(n) {
+    var m = meta();
+    if (n != null) { m.name = n; saveMeta(m); }
+    return m.name || '';
+  }
   function countRun() {
     var m = meta();
     m.runs++;
@@ -206,7 +216,7 @@
     VERSION: VERSION,
     write: write, read: read, info: info, remove: remove,
     exportCode: exportCode, importCode: importCode,
-    meta: meta, unlockAchievements: unlockAchievements, unlockEnding: unlockEnding, countRun: countRun
+    meta: meta, unlockAchievements: unlockAchievements, unlockEnding: unlockEnding, countRun: countRun, lastName: lastName, migrate: migrate
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = G.Save;
 })(typeof window !== 'undefined' ? window : globalThis);

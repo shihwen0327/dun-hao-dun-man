@@ -1211,3 +1211,17 @@ test('教練結局：要小凱交情夠深或還有粉絲記得你', () => {
   s.stats.fans = E.CFG.COACH_FANS;
   assert.strictEqual(E.decideEnding(s), 'coach');
 });
+
+/* ───── 主角自己取名 ───── */
+
+test('主角名字：自己取的名字會換進事件文字，空白或怪字元會清掉', () => {
+  const s = E.newState(5, { name: '  小明<b>{x}  ' });
+  assert.strictEqual(s.name, '小明bx');
+  assert.strictEqual(E.fill(s, '受刑人阿椅，{name}你好'), '受刑人小明bx，小明bx你好');
+  assert.strictEqual(E.newState(5, { name: '   ' }).name, '阿椅');
+  assert.strictEqual(E.newState(5).name, '阿椅');
+  assert.strictEqual(E.cleanName('一二三四五六七八九十'), '一二三四五六七八');
+  // 舊存檔升級後用預設名字
+  const old = E.newState(6); old.v = 8; delete old.name;
+  assert.strictEqual(S.migrate(old).name, '阿椅');
+});

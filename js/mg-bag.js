@@ -1,5 +1,6 @@
 (function (G) {
   'use strict';
+  function nm() { var c = G.GAME_DATA && G.GAME_DATA.characters; return (c && c.ayi && c.ayi.name) || '阿椅'; }
   G.Minigames.register('bag', {
     title: '紙袋特訓',
     intro: '照著箭頭摺好紙袋，連續完成四步。\n按錯就重摺一袋，世界冠軍也得重來。\n二十秒內多做幾個，別讓紙袋看扁你。',
@@ -62,7 +63,7 @@
       var flap = el('div', 'mg-bag-flap');
       sack.appendChild(flap);
       paper.appendChild(sack);
-      var feedback = el('div', 'mg-bag-feedback', '阿椅說：這是熱身，不是紀錄。');
+      var feedback = el('div', 'mg-bag-feedback', nm() + '說：這是熱身，不是紀錄。');
       var controls = el('div', 'mg-bag-controls');
       var hint = el('div', 'mg-bag-hint', '鍵盤可用方向鍵');
       var buttons = {};
@@ -115,7 +116,7 @@
             bagCount.className = 'mg-bag-pop';
             if (popTimer) clearTimeout(popTimer);
             popTimer = setTimeout(function () { if (!stopped) bagCount.className = ''; }, 220);
-            feedback.textContent = '阿椅：這袋有冠軍相。';
+            feedback.textContent = nm() + '：這袋有冠軍相。';
             newSequence();
           } else renderSequence();
         } else {

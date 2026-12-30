@@ -248,6 +248,7 @@
 
   function startGame(s) {
     state = s;
+    D.characters.ayi.name = s.name || E.DEFAULT_NAME; // 頭像、地圖名牌、小遊戲都讀這個
     ui = { dialog: null, near: null };
     $('title-screen').classList.add('hidden');
     $('game').classList.remove('hidden');
@@ -612,7 +613,7 @@
     var ow = E.duelWho(state, o), oname = o.who === '@broker' ? D.characters[ow].name : o.name;
     setDialog(head(ow, oname, '🗯 嘴砲對決・第 ' + d.round + '/' + d.rounds + ' 回合' + (o.boss ? '・最終魔王' : '')) +
       '<div class="duel-bars">' + dbar('對方氣勢', d.hp, d.hpMax, 'hp') + dbar('你的冷靜', d.cool, d.coolMax, 'cool') + '</div>' +
-      (last ? '<div class="duel-log">' + duelMoveText(last) + '</div>' : '<div class="ev-text">' + paras(o.intro) + '</div>') +
+      (last ? '<div class="duel-log">' + duelMoveText(last) + '</div>' : '<div class="ev-text">' + paras(E.fill(state, o.intro)) + '</div>') +
       '<div class="stance"><b>' + st.icon + ' 他現在：' + esc(st.name) + '</b>' + (last && last.line ? ' <i>' + esc(last.line) + '</i>' : '') +
       '<small>' + esc(st.hint) + '</small></div>' +
       '<div class="dcards">' + cards + '</div>' +
@@ -743,16 +744,23 @@
       var t = D.traits.filter(function (x) { return x.id === id; })[0];
       return '<button class="choice pick" data-trait="' + id + '"><b>' + esc(t.name) + '</b><small class="lock">' + esc(t.desc) + '</small></button>';
     }).join('');
-    openModal('<h2>這一局的阿椅</h2><p class="trait-intro">法官敲槌：' + E.CFG.TOTAL_MONTHS + ' 個月。在進去之前，你是什麼樣的人？</p>' +
+    var last = (S.lastName && S.lastName()) || E.DEFAULT_NAME;
+    openModal('<h2>這一局的你</h2><p class="trait-intro">法官敲槌：' + E.CFG.TOTAL_MONTHS + ' 個月。前電競世界冠軍、嘴砲實況主，今天起是受刑人。</p>' +
+      '<label class="name-row">你的名字（實況 ID）<input id="pname" maxlength="8" autocomplete="off" value="' + esc(last) + '"></label>' +
+      '<p class="trait-intro">在進去之前，你是什麼樣的人？</p>' +
       '<p class="note">從 3 張特質挑 1 張，整局有效。</p><div class="choices">' + cards + '</div>' +
       (locked ? '<p class="note">還有 ' + locked + ' 張特質沒解鎖：拿到特定結局或成就就會開放（看結局圖鑑）。</p>' : ''), function (box) {
       each(box, '[data-trait]', function (b) {
-        b.onclick = function () { closeModal(); onPick(b.dataset.trait); };
+        b.onclick = function () {
+          var nm = E.cleanName($('pname') ? $('pname').value : '');
+          if (S.lastName) S.lastName(nm);
+          closeModal(); onPick(b.dataset.trait, nm);
+        };
       });
     });
   }
   function newRun() {
-    chooseTrait(function (tid) { S.countRun(); startGame(E.newState(null, { trait: tid })); });
+    chooseTrait(function (tid, nm) { S.countRun(); startGame(E.newState(null, { trait: tid, name: nm })); });
   }
 
   var OUT_BARKS = {
@@ -1204,7 +1212,7 @@
   function openHelp() {
     openModal('<h2>怎麼玩</h2>' + paras(
       '移動：電腦用方向鍵或 WASD；手機用左下角搖桿，或直接點地圖上的位置。\n' +
-      '互動：靠近發亮的地方或室友，按「互動」（電腦也可以按空白鍵）。點物件或人物，阿椅會自己走過去。\n' +
+      '互動：靠近發亮的地方或室友，按「互動」（電腦也可以按空白鍵）。點物件或人物，主角會自己走過去。\n' +
       '每個月照監所作息走 4 個時段：上午、下午在工場作業，傍晚放封到運動場，晚上回舍房。每個時段只能待在那一區、做那一區能做的事；時間到了主管會帶隊換地方。\n' +
       '作業時間可以認真做、摸魚或偷聊天（比較容易被記違規）。晚上在舍房可以寫信、看借來的書、寫企劃、跟室友聊或睡覺。\n' +
       '快轉：前 2 個月、有事要發生的月份（假釋、移監、病舍……）和隨機的幾個月是「關鍵月份」，要親手玩、會有事件。其他平淡的月份可以照「作息方針」一路快轉，也可以自己過。方針隨時可以在選單裡換。\n' +
