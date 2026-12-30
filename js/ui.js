@@ -153,6 +153,32 @@
     world.escortTo(area, function () { render(); });
     syncLock();
   }
+  /* 潛行任務：把主管視線的設定交給地圖 */
+  function syncStealth() {
+    if (!world || !world.setStealth) return;
+    var t = state && !state.out && state.phase === 'plan' ? state.sneak : null;
+    var key = t ? state.month + ':' + t.slot + ':' + t.to : '';
+    if (key === ui.stealthKey) return;
+    ui.stealthKey = key;
+    if (!t) { world.setStealth(null); return; }
+    var S0 = D.stealth;
+    world.setStealth({
+      range: Math.max(2, S0.range + E.traitMod(state, 'vision')), angle: S0.angle, meterTime: S0.meterTime,
+      meterMul: E.traitMod(state, 'meterMul') || 1, target: t.to,
+      onCaught: function () { sneakFinish(false); }
+    });
+  }
+  function sneakFinish(ok) {
+    if (!state.sneak) return;
+    if (world && world.setStealth) { world.setStealth(null); ui.stealthKey = ''; } // 立刻停掉偵測，避免重複觸發
+    var info = E.sneakInfo(state);
+    var r = E.doAction(state, { id: 'sneak', ok: ok });
+    if (!r.ok) { toast(r.reason); return; }
+    autosave();
+    ui.dialog = { type: 'sneakEnd', ok: ok, info: info, deltas: r.deltas, monthDone: r.monthDone };
+    render();
+  }
+
   function syncLock() {
     if (world) world.setLocked(busy());
     var st = $('stage');
@@ -223,6 +249,7 @@
   function render() {
     if (!state) return;
     syncArea(false);
+    syncStealth();
     renderHud();
     renderSlots();
     renderDialog();
@@ -379,8 +406,18 @@
       note = '<p class="note">這個時段能做：' + acts + '。' + (slot.talkRisk ? '作業時間聊天比較容易被記違規。' : '') +
         '時間到了主管會帶隊換地方，暗掉的區域現在不能去。</p>';
     }
+    if (s.sneak && !s.out) {
+      setDialog('<div class="hint">' + head1 + sneakHint(s) + near + '</div>');
+      $('btn-sneak-cancel').onclick = function () {
+        showDeltas(E.sneakCancel(state));
+        autosave();
+        render();
+      };
+      return;
+    }
+    var patrol = !s.out && E.patrolHere(s) ? '<p class="note">🔦 地圖上的黃色扇形是主管的視線。室友有時會拜託你偷偷送東西，那時就要躲著走。</p>' : '';
     setDialog(
-      '<div class="hint">' + head1 + lock + near + note +
+      '<div class="hint">' + head1 + lock + near + note + patrol +
       '<div class="row-btns"><button class="btn sm" id="btn-skip">' + (s.out ? '提早休息' : '照表操課') + '</button></div></div>'
     );
     $('btn-skip').onclick = function () {
@@ -395,6 +432,61 @@
     };
   }
 
+  /* ───── 潛行任務 ───── */
+  function renderMateAsk(id) {
+    var c = D.characters[id];
+    setDialog(head(id, c.name, '室友') +
+      '<div class="ev-text"><p>「' + esc(pick(c.barks || ['……'])) + '」</p><p>他左右看了看，壓低聲音：「欸，幫我一個忙……」</p></div>' +
+      '<div class="row-btns"><button class="btn" id="btn-no">算了</button><button class="btn" id="btn-talk">打屁</button>' +
+      '<button class="btn primary" id="btn-ask">📦 聽他說</button></div>');
+    $('btn-no').onclick = function () { ui.dialog = null; render(); };
+    $('btn-talk').onclick = function () {
+      ui.dialog = { type: 'confirm', act: { id: 'talk', target: id }, who: id, title: '跟' + c.name + '打屁', text: '「' + pick(c.barks || ['……']) + '」' + relNote(id) };
+      render();
+    };
+    $('btn-ask').onclick = function () { ui.dialog = { type: 'sneakAsk', id: id }; render(); };
+  }
+  function renderSneakAsk(id) {
+    var o = E.sneakOffer(state, id);
+    if (!o) { ui.dialog = null; render(); return; }
+    var k = D.stealth.kinds[o.kind], to = D.characters[o.to].name, from = D.characters[o.from].name;
+    var fx = function (src) {
+      var d = {};
+      Object.keys(src).forEach(function (key) {
+        if (key !== 'aff') { d[key] = src[key]; return; }
+        d.aff = {};
+        Object.keys(src.aff).forEach(function (m) { d.aff[m === '@from' ? o.from : m === '@to' ? o.to : m] = src.aff[m]; });
+      });
+      return d;
+    };
+    setDialog(head(id, k.icon + ' ' + k.name, from + '有事拜託你') +
+      '<div class="ev-text">' + paras(k.ask.replace(/\{to\}/g, to).replace(/\{from\}/g, from)) + '</div>' +
+      '<p class="sub">送到了：</p>' + fmtDeltas(fx(k.ok)) + '<p class="sub">被主管抓到：</p>' + fmtDeltas(fx(k.fail)) +
+      '<p class="note">接下後，在地圖上走到 <b>' + esc(to) + '</b>（頭上有 📦）旁邊按「互動」交貨。主管的<b>黃色扇形</b>是視線，會被牆壁、工作台擋住；待在視線裡頭上的量表會變滿，滿了就被抓。交貨或被抓都會用掉這個時段。</p>' +
+      '<div class="row-btns"><button class="btn" id="btn-no">不方便</button><button class="btn primary" id="btn-yes">🤫 接下</button></div>');
+    $('btn-no').onclick = function () { ui.dialog = null; render(); };
+    $('btn-yes').onclick = function () {
+      E.sneakStart(state, id);
+      autosave();
+      ui.dialog = null;
+      render();
+      toast('📦 把東西交給' + to + '，別被主管看到！');
+    };
+  }
+  function renderSneakEnd(dg) {
+    var k = dg.info.def;
+    setDialog(head(dg.ok ? dg.info.to : 'guard', dg.ok ? k.icon + ' 送到了！' : '🚨 被抓到了', k.name) +
+      '<div class="ev-text">' + paras(dg.ok ? dg.info.okText : dg.info.failText) + '</div>' + fmtDeltas(dg.deltas) +
+      '<div class="row-btns"><button class="btn primary" id="btn-ok">好</button></div>');
+    $('btn-ok').onclick = function () { ui.dialog = dg.monthDone ? { type: 'night' } : null; render(); };
+  }
+  function sneakHint(s) {
+    var info = E.sneakInfo(s);
+    return '<div class="sneak-box"><b>' + info.def.icon + ' ' + esc(info.def.name) + '：把' + esc(info.def.item) + '交給 ' + esc(D.characters[info.to].name) + '</b>' +
+      '<small>走到他旁邊按「互動」。避開主管的黃色視線，可以躲在工作台、菜圃後面；被看到時頭上的量表會變滿。</small>' +
+      '<button class="btn sm" id="btn-sneak-cancel">放棄（還給' + esc(D.characters[info.from].name) + '）</button></div>';
+  }
+
   /* ───── 黑市 ───── */
   function renderBroker(id) {
     var c = D.characters[id], s = state;
@@ -402,7 +494,9 @@
       '<div class="ev-text"><p>「' + esc(pick(c.barks || ['……'])) + '」</p><p>他壓低聲音：「要聊天，還是要<b>做生意</b>？」</p></div>' +
       '<p class="note">🍜 泡麵 ' + (s.items.noodle || 0) + ' 包・👂 風聲 ' + (s.heat || 0) + (s.debt ? '・💸 欠 ' + s.debt.amt + ' 包（第 ' + s.debt.due + ' 月底前）' : '') + '</p>' +
       '<div class="row-btns"><button class="btn" id="btn-no">算了</button><button class="btn" id="btn-talk">打屁</button>' +
+      (E.sneakOffer(s, id) ? '<button class="btn" id="btn-sneak">📦 他要你送貨</button>' : '') +
       '<button class="btn primary" id="btn-deal">🤫 私下交易</button></div>');
+    if ($('btn-sneak')) $('btn-sneak').onclick = function () { ui.dialog = { type: 'sneakAsk', id: id }; render(); };
     $('btn-no').onclick = function () { ui.dialog = null; render(); };
     $('btn-talk').onclick = function () {
       ui.dialog = { type: 'confirm', act: { id: 'talk', target: id }, who: id, title: '跟' + c.name + '打屁', text: '「' + pick(c.barks || ['……']) + '」' + relNote(id) };
@@ -626,6 +720,16 @@
   /* 地圖互動 */
   function onInteract(t) {
     if (!state || busy()) return;
+    if (state.sneak && !state.out) {
+      if (t.kind === 'npc' && t.id === state.sneak.to) return sneakFinish(true);
+      toast('身上有東西，先交給' + D.characters[state.sneak.to].name + '，或按「放棄」');
+      return;
+    }
+    if (t.kind === 'npc' && !state.out && state.mates[t.id] && E.sneakOffer(state, t.id) && t.id !== E.brokerOf(state)) {
+      ui.dialog = { type: 'mate', id: t.id };
+      render();
+      return;
+    }
     if (t.kind === 'npc') {
       var c = D.characters[t.id];
       if (state.out && D.outTalk[t.id]) {
@@ -702,6 +806,9 @@
     }
     if (dg.type === 'ff') return renderFF(dg.res);
     if (dg.type === 'broker') return renderBroker(dg.id);
+    if (dg.type === 'mate') return renderMateAsk(dg.id);
+    if (dg.type === 'sneakAsk') return renderSneakAsk(dg.id);
+    if (dg.type === 'sneakEnd') return renderSneakEnd(dg);
     if (dg.type === 'duelEnd') return renderDuelEnd(dg.r);
     if (dg.type === 'minigame') {
       setDialog('<p>🎮 小遊戲進行中……</p>');
@@ -1052,6 +1159,7 @@
       '快轉：前 2 個月、有事要發生的月份（假釋、移監、病舍……）和隨機的幾個月是「關鍵月份」，要親手玩、會有事件。其他平淡的月份可以照「作息方針」一路快轉，也可以自己過。方針隨時可以在選單裡換。\n' +
       '嘴砲對決：有些事件可以選「對決」，用出牌的方式吵贏對方。每回合對手會擺出一種態度（火大、照規矩、冷淡、好奇、懷疑、嗆聲），看提示挑一張最有效的牌。牌的力量看你的數值：耍賤看嘴砲、講道理看教化、裝可憐看人際、冠軍光環看粉絲、搬靠山看最好的室友。假釋審查會是最終魔王，紀錄越好越好說服；也可以只交書面資料照通過率決定。\n' +
       '黑市：泡麵是牢裡的硬通貨（合作社買得到）。找這間監所的中間人（第九監所是蟑螂）可以私下交易：用泡麵買雜誌、滷蛋、讀書筆記、內線消息，接單賺泡麵，或借泡麵（到期要還，不還會被討債）。每筆交易用掉一個時段，也會讓「風聲」變大：風聲大違規機率變高，太大會被搜房。\n' +
+      '潛行：工場、運動場、田裡的主管會巡邏，地圖上的黃色扇形是他的視線（牆壁、工作台、菜圃會擋住）。室友或中間人有時會拜託你偷偷送東西（傳紙條、偷運泡麵、還漫畫），接下後走到收件人旁邊互動就交貨；身上有東西時被主管盯太久會被抓，風聲和違規風險都會上升。\n' +
       '舍房派系：室友分成兩派（原監是老董的房長派、大隻的運動場派）。火藥味每月累積，爆發時要選邊站、兩邊都不幫，或用嘴砲調停。你這派占上風就有人罩（違規機率變低、心情好），被壓著打就會被排擠。點畫面上方的派系標籤可以看勢力。嚴管監所沒有派系。\n' +
       '開局特質：每局開始從 3 張特質挑 1 張。拿到特定結局或成就會解鎖更多特質。\n' +
       '移監：違規一年內 4 次會被移到嚴管監所；監所太擠可能被機動移到東部（會客變少）；二級以上又沒違規可以申請外役監（縮刑更快，但違規就退回）。\n' +

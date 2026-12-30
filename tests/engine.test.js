@@ -7,7 +7,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const DATA = ['data/characters.js', 'data/items.js', 'data/events.js', 'data/events-mates.js', 'data/events-life.js',
   'data/events-daily.js', 'data/events-out.js', 'data/events-transfer.js', 'data/events-prisons.js', 'data/events-duels.js', 'data/events-market.js', 'data/events-factions.js', 'data/endings.js',
-  'data/map.js', 'data/outside.js', 'data/prisons.js', 'data/runs.js', 'data/duels.js', 'data/market.js', 'data/factions.js'].filter((f) => require('fs').existsSync(path.join(root, f)));
+  'data/map.js', 'data/outside.js', 'data/prisons.js', 'data/runs.js', 'data/duels.js', 'data/market.js', 'data/factions.js', 'data/stealth.js'].filter((f) => require('fs').existsSync(path.join(root, f)));
 DATA.concat(['js/engine.js', 'js/save.js']).forEach((f) => require(path.join(root, f)));
 const D = globalThis.GAME_DATA;
 const E = globalThis.Engine;
@@ -659,7 +659,7 @@ test('開局特質：數值加減、整局修正、解鎖條件', () => {
   const start = E.offerTraits(fresh, () => 0, 99);
   assert.ok(start.length >= 3, '一開始至少 3 張');
   start.forEach((id) => assert.ok(!D.traits.find((t) => t.id === id).unlock));
-  const rich = { runs: 5, endings: ['office', 'king'], achievements: ['sick', 'scandal', 'parole_ok', 'first_viol', 'tycoon', 'peacemaker'] };
+  const rich = { runs: 5, endings: ['office', 'king'], achievements: ['sick', 'scandal', 'parole_ok', 'first_viol', 'tycoon', 'peacemaker', 'ghost'] };
   assert.strictEqual(E.offerTraits(rich, () => 0, 99).length, D.traits.length, '條件都達成就全部解鎖');
   assert.strictEqual(E.offerTraits(rich, Math.random).length, 3);
 });
@@ -1013,4 +1013,108 @@ test('v6 存檔可以升級到 v7（加上派系欄位）', () => {
   const up = S.importCode(S.exportCode(s));
   assert.strictEqual(up.v, S.VERSION);
   assert.deepStrictEqual(up.fac, {});
+});
+
+/* ───── 潛行任務 ───── */
+
+/* 找一個這個時段會拜託你送東西的室友（試幾個月份） */
+function sneakState(kindWanted) {
+  for (let m = 10; m < 60; m++) {
+    const s = stateAt(m, 3);
+    s.phase = 'plan';
+    s.actions = [];
+    s.m.sneaks = [];
+    Object.keys(s.mates).forEach((id) => { s.mates[id].aff = 60; });
+    for (const id of E.talkTargets(s)) {
+      const o = E.sneakOffer(s, id);
+      if (o && (!kindWanted || o.kind === kindWanted)) return { s, o };
+    }
+  }
+  return null;
+}
+
+test('潛行：只有在有主管巡邏的區域才有任務；晚上舍房沒有', () => {
+  const s = stateAt(10, 3);
+  s.phase = 'plan';
+  s.actions = [];
+  assert.ok(E.patrolHere(s), '上午工場有主管巡邏');
+  E.doAction(s, { id: 'work' });
+  E.doAction(s, { id: 'work' });
+  E.doAction(s, { id: 'rest' });
+  assert.strictEqual(E.patrolHere(s), false, '晚上舍房沒有');
+  E.talkTargets(s).forEach((id) => assert.strictEqual(E.sneakOffer(s, id), null));
+});
+
+test('潛行：接下任務 → 交貨成功拿獎勵、用掉一個時段；身上有東西時不能做別的', () => {
+  const { s, o } = sneakState('note');
+  const fromAff = s.mates[o.from].aff;
+  E.sneakStart(s, o.from);
+  assert.ok(s.sneak);
+  assert.strictEqual(E.sneakOffer(s, o.from), null, '同一個月不會再拜託');
+  assert.strictEqual(E.canDoAction(s, 'work').ok, false);
+  const r = E.doAction(s, { id: 'sneak', ok: true });
+  assert.ok(r.ok);
+  assert.strictEqual(s.sneak, null);
+  assert.strictEqual(s.actions.length, 1);
+  assert.strictEqual(s.mates[o.from].aff, fromAff + 6);
+  assert.strictEqual(s.counts.sneakOk, 1);
+});
+
+test('潛行：被抓到會加風聲和違規風險；放棄只扣一點好感', () => {
+  const { s, o } = sneakState('smuggle') || sneakState();
+  const heat = s.heat, risk = s.m.risk;
+  E.sneakStart(s, o.from);
+  E.doAction(s, { id: 'sneak', ok: false });
+  assert.ok(s.heat > heat);
+  assert.ok(s.m.risk > risk);
+  assert.ok(s.flags.sneak_caught);
+  const t = sneakState('note');
+  const aff = t.s.mates[t.o.from].aff;
+  E.sneakStart(t.s, t.o.from);
+  E.sneakCancel(t.s);
+  assert.strictEqual(t.s.sneak, null);
+  assert.strictEqual(t.s.mates[t.o.from].aff, aff - 2);
+  assert.strictEqual(t.s.actions.length, 0, '放棄不用掉時段');
+});
+
+test('潛行：每間有巡邏的區域，主管的巡邏點都走得到', () => {
+  Object.keys(D.prisons).forEach((pid) => {
+    const P = D.prisons[pid], M = D[P.map];
+    Object.keys(P.areas).forEach((aid) => (P.areas[aid].npcs || []).forEach((n) => {
+      (n.patrol || []).forEach(([x, y]) => {
+        assert.notStrictEqual(M.grid[y][x], '#', `${pid}/${aid} 巡邏點 ${x},${y} 是牆`);
+        const blocked = (M.props || []).some((p) => p.block && x >= p.x && x < p.x + (p.w || 1) && y >= p.y && y < p.y + (p.h || 1));
+        assert.ok(!blocked, `${pid}/${aid} 巡邏點 ${x},${y} 被家具擋住`);
+        const room = M.rooms.find((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+        assert.ok(room && P.areas[aid].rooms.includes(room.id), `${pid}/${aid} 巡邏點 ${x},${y} 不在區域內`);
+      });
+    }));
+  });
+});
+
+test('v7 存檔可以升級到 v8（加上潛行欄位）', () => {
+  const s = E.newState(8);
+  delete s.sneak; delete s.counts.sneaks; delete s.counts.sneakOk;
+  s.v = 7;
+  const up = S.importCode(S.exportCode(s));
+  assert.strictEqual(up.v, S.VERSION);
+  assert.strictEqual(up.sneak, null);
+  assert.strictEqual(up.counts.sneakOk, 0);
+});
+
+test('潛行：任何月份、種子產生的任務，收件人都存在而且不是寄件人', () => {
+  for (let seed = 1; seed < 40; seed++) {
+    for (let m = 3; m < 40; m++) {
+      const s = E.newState(seed);
+      while (s.phase === 'events') E.choose(s, 0);
+      s.month = m; s.phase = 'plan'; s.actions = []; s.m.sneaks = [];
+      Object.keys(s.mates).forEach((id) => { s.mates[id].aff = 60; });
+      E.talkTargets(s).forEach((id) => {
+        const o = E.sneakOffer(s, id);
+        if (!o) return;
+        assert.ok(D.characters[o.to], `seed ${seed} 月 ${m}：收件人 ${o.to}`);
+        assert.notStrictEqual(o.to, o.from);
+      });
+    }
+  }
 });

@@ -128,7 +128,7 @@
       if (c.mate) mates[id] = { aff: c.startAff || 30, arc: 0 };
     });
     var s = {
-      v: 7,
+      v: 8,
       seed: seed,
       rng: seed,
       month: 1,
@@ -163,7 +163,7 @@
       report: null,
       parole: { tries: 0, at: null, next: CFG.PAROLE_MONTH, passed: false },
       reducedDays: 0,
-      counts: { letters: 0, streams: 0, jobs: 0, duels: 0, duelWins: 0, deals: 0, sides: 0, mediates: 0 },
+      counts: { letters: 0, streams: 0, jobs: 0, duels: 0, duelWins: 0, deals: 0, sides: 0, mediates: 0, sneaks: 0, sneakOk: 0 },
       letterMonths: [],
       out: null,
       ending: null,
@@ -176,7 +176,8 @@
       heat: 0,
       debt: null,
       buffs: {},
-      fac: {}
+      fac: {},
+      sneak: null
     };
     applyTrait(s, opts.trait);
     startMonth(s);
@@ -357,6 +358,7 @@
   /* ───── 每月開始 ───── */
   function startMonth(s) {
     s.m = freshMonth();
+    s.sneak = null;
     s.actions = [];
     s.report = null;
     s.iso = !!s.isoNext && !s.out;
@@ -503,6 +505,68 @@
     return a.npcs.map(function (n) { return n.id; }).filter(function (id, i, arr) {
       return s.mates[id] && arr.indexOf(id) === i;
     });
+  }
+
+  /* ───── 潛行任務 ───── */
+  /* 這個區域有沒有在巡邏的主管 */
+  function patrolHere(s) {
+    var a = areaOf(s);
+    return !!a && (a.npcs || []).some(function (n) { return n.id === 'guard' && n.patrol; });
+  }
+  function hashNum(str) { var h = 0; for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0; return h; }
+  /* 這位室友現在有沒有事拜託你送東西；有的話回傳 { kind, from, to } */
+  function sneakOffer(s, giver) {
+    var K = D.stealth && D.stealth.kinds;
+    if (!K || s.out || s.phase !== 'plan' || s.sneak || s.actions.length >= s.slots) return null;
+    var slot = slotNow(s);
+    if (!slot || slot.acts.indexOf('talk') < 0 || !patrolHere(s)) return null;
+    var here = talkTargets(s);
+    if (here.indexOf(giver) < 0 || !s.mates[giver]) return null;
+    if ((s.m.sneaks || []).indexOf(giver) >= 0) return null; // 一個月只拜託一次
+    var h = hashNum(s.month + ':' + giver + ':' + (s.seed || 0) + ':' + s.actions.length);
+    if (h % 10 >= 6) return null; // 不是每次都有事
+    var kind = null, aff = s.mates[giver].aff;
+    if (giver === brokerOf(s)) kind = 'smuggle';
+    else if (aff >= K.swap.minAff && h % 2) kind = 'swap';
+    else if (aff >= K.note.minAff) kind = 'note';
+    if (!kind) return null;
+    var others = here.filter(function (m) { return m !== giver; });
+    if (!others.length) return null;
+    return { kind: kind, from: giver, to: others[(h >>> 4) % others.length] };
+  }
+  function sneakStart(s, giver) {
+    var o = sneakOffer(s, giver);
+    if (!o) return null;
+    s.m.sneaks = (s.m.sneaks || []).concat(giver);
+    s.sneak = { kind: o.kind, from: o.from, to: o.to, slot: s.actions.length };
+    addLog(s, D.characters[o.from].name + '拜託你把東西送給' + D.characters[o.to].name + '。');
+    return s.sneak;
+  }
+  function sneakCancel(s) {
+    if (!s.sneak) return null;
+    var from = s.sneak.from, d = {};
+    if (s.mates[from]) { s.mates[from].aff = clamp(s.mates[from].aff - 2, 0, 100); d.aff = {}; d.aff[from] = -2; }
+    addLog(s, '把東西還給' + D.characters[from].name + '，說這次不方便。');
+    s.sneak = null;
+    return d;
+  }
+  /* 畫面用：任務說明、成功／失敗文字 */
+  function sneakInfo(s) {
+    var t = s.sneak;
+    if (!t) return null;
+    var k = D.stealth.kinds[t.kind];
+    var f = function (str) { return String(str || '').replace(/\{from\}/g, D.characters[t.from].name).replace(/\{to\}/g, D.characters[t.to].name); };
+    return { kind: t.kind, def: k, from: t.from, to: t.to, ask: f(k.ask), okText: f(k.okText), failText: f(k.failText) };
+  }
+  function sneakFx(s, ok) {
+    var t = s.sneak, k = D.stealth.kinds[t.kind], src = (ok ? k.ok : k.fail) || {}, fx = {};
+    Object.keys(src).forEach(function (key) {
+      if (key === 'aff') {
+        fx.aff = {};
+        Object.keys(src.aff).forEach(function (m) { var id = m === '@from' ? t.from : m === '@to' ? t.to : m; fx.aff[id] = (fx.aff[id] || 0) + src.aff[m]; });
+      } else fx[key] = src[key];
+    });
+    return fx;
   }
 
   /* ───── 舍房派系 ───── */
@@ -713,6 +777,11 @@
   function canDoAction(s, id, target, deal) {
     var a = actionsOf(s)[id];
     if (!a) return { ok: false, reason: '未知行動' };
+    if (id === 'sneak') {
+      if (!s.sneak || s.sneak.slot !== s.actions.length) return { ok: false, reason: '沒有要送的東西' };
+      return { ok: true };
+    }
+    if (s.sneak) return { ok: false, reason: '身上還有要送的東西，先送到或放棄' };
     if (id === 'deal') {
       if (s.out) return { ok: false, reason: '出獄了，不碰黑市' };
       var slot0 = slotNow(s);
@@ -738,6 +807,7 @@
     var slot = slotNow(s);
     if (slot && slot.talkRisk && act.id === 'talk') fx.risk = (fx.risk || 0) + slot.talkRisk;
     if (act.id === 'deal') return dealFx(s, act, fx, slot);
+    if (act.id === 'sneak') return sneakFx(s, !!act.ok);
     if (act.id === 'work') {
       var w = D.workshops[workshopOf(s)];
       fx.stamina = (fx.stamina || 0) + w.stamina;
@@ -804,12 +874,22 @@
     if (act.id === 'stream') s.counts.streams++;
     if (act.id === 'job') s.counts.jobs++;
     if (act.id === 'deal') afterDeal(s, findOffer(act.deal));
+    var sneakName = '';
+    if (act.id === 'sneak') {
+      s.counts.sneaks = (s.counts.sneaks || 0) + 1;
+      if (act.ok) s.counts.sneakOk = (s.counts.sneakOk || 0) + 1;
+      else s.flags.sneak_caught = true;
+      sneakName = '：' + D.stealth.kinds[s.sneak.kind].name + (act.ok ? '（成功）' : '（被抓到）');
+      act = { id: 'sneak', ok: !!act.ok, target: s.sneak.to };
+      s.sneak = null;
+    }
     s.actions.push(act);
     var name = actionsOf(s)[act.id].name;
     if (act.id === 'talk' && act.target && D.characters[act.target]) {
       name += '（' + D.characters[act.target].name + '）';
     }
     if (act.id === 'deal' && findOffer(act.deal)) name += '：' + findOffer(act.deal).name;
+    name += sneakName;
     if (act.perf && D.minigames && D.minigames.label[act.perf]) name += '・表現' + D.minigames.label[act.perf];
     addLog(s, '行動：' + slotName + name);
     var monthDone = s.actions.length >= s.slots;
@@ -1527,6 +1607,7 @@
     if ((s.items.noodle || 0) >= 20) unlock('tycoon');
     if (s.flags.raided) unlock('raided');
     if ((s.counts.mediates || 0) >= 2) unlock('peacemaker');
+    if ((s.counts.sneakOk || 0) >= 5) unlock('ghost');
     if (s.flags.kingmaker) unlock('kingmaker');
     if (s.tr && s.tr.history.length >= 3) unlock('tour');
     if (s.stats.mouth >= 100) unlock('mouth100');
@@ -1592,6 +1673,8 @@
     monthScores: monthScores, violationChance: violationChance, workAvg: workAvg,
     findEvent: findEvent,
     traitOf: traitOf, traitUnlocked: traitUnlocked, offerTraits: offerTraits,
+    traitMod: traitMod,
+    patrolHere: patrolHere, sneakOffer: sneakOffer, sneakStart: sneakStart, sneakCancel: sneakCancel, sneakInfo: sneakInfo,
     factionsOf: factionsOf, facOf: facOf, facStatus: facStatus, facMemberOf: facMemberOf, facDef: facDef,
     brokerOf: brokerOf, brokerHere: brokerHere, eventWho: eventWho, duelWho: duelWho, findOffer: findOffer, marketOffers: marketOffers,
     startDuel: startDuel, duelPlay: duelPlay, cardPower: cardPower, buildDeck: buildDeck, duelAtk: duelAtk,

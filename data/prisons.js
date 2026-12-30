@@ -38,7 +38,11 @@
     { id: 'iso2', name: '晚上', time: '18:00–21:00', area: 'iso', acts: ['sleep', 'study', 'letter'], def: 'sleep' }
   ];
 
-  function guard(x, y) { return { id: 'guard', x: x, y: y, range: 1 }; }
+  // 主管：patrol 是巡邏路線（格子座標）；有巡邏路線的主管在地圖上會畫出視線範圍
+  function guard(x, y, patrol) { return patrol ? { id: 'guard', x: x, y: y, patrol: patrol } : { id: 'guard', x: x, y: y, range: 1 }; }
+  var PATROL_FACTORY = [[9, 11], [1, 11], [1, 13], [9, 13], [9, 16], [1, 16], [1, 14], [9, 14]];
+  var PATROL_YARD = [[17, 19], [17, 23], [10, 23], [4, 23], [4, 19], [10, 20]];
+  var PATROL_FIELD = [[18, 11], [18, 8], [2, 8], [2, 11], [10, 11], [10, 14], [18, 14]];
 
   D.prisons = {
     main: {
@@ -47,10 +51,10 @@
       schedule: STD,
       areas: {
         factory: { rooms: ['factory'], spawn: { x: 5, y: 13 }, npcs: [
-          { id: 'roach', x: 3, y: 14, range: 1, room: 'factory' }, { id: 'kai', x: 7, y: 14, range: 1, room: 'factory' }, guard(9, 13)] },
+          { id: 'roach', x: 3, y: 14, range: 1, room: 'factory' }, { id: 'kai', x: 7, y: 14, range: 1, room: 'factory' }, guard(9, 13, PATROL_FACTORY)] },
         yard: { rooms: ['yard'], spawn: { x: 9, y: 20 }, npcs: [
           { id: 'big', x: 3, y: 21, range: 2, room: 'yard' }, { id: 'bo', x: 13, y: 20, range: 2, room: 'yard' },
-          { id: 'kai', x: 11, y: 22, range: 2, room: 'yard' }, guard(17, 19)] },
+          { id: 'kai', x: 11, y: 22, range: 2, room: 'yard' }, guard(17, 19, PATROL_YARD)] },
         cell: { rooms: ['cell'], spawn: { x: 7, y: 4 }, npcs: [
           { id: 'lao', x: 3, y: 5, range: 1, room: 'cell' }, { id: 'bo', x: 6, y: 3, range: 1, room: 'cell' },
           { id: 'kai', x: 4, y: 3, range: 1, room: 'cell' }, { id: 'prof', x: 7, y: 5, range: 1, room: 'cell' },
@@ -63,9 +67,9 @@
       desc: '監所太擠被機動移過來的。離家很遠，媽媽來一趟要坐四個小時的火車。',
       schedule: STD,
       areas: {
-        factory: { rooms: ['factory'], spawn: { x: 5, y: 13 }, npcs: [{ id: 'pang', x: 3, y: 14, range: 1, room: 'factory' }, guard(9, 13)] },
+        factory: { rooms: ['factory'], spawn: { x: 5, y: 13 }, npcs: [{ id: 'pang', x: 3, y: 14, range: 1, room: 'factory' }, guard(9, 13, PATROL_FACTORY)] },
         yard: { rooms: ['yard'], spawn: { x: 9, y: 20 }, npcs: [
-          { id: 'hai', x: 5, y: 21, range: 2, room: 'yard' }, { id: 'pang', x: 12, y: 21, range: 2, room: 'yard' }, guard(17, 19)] },
+          { id: 'hai', x: 5, y: 21, range: 2, room: 'yard' }, { id: 'pang', x: 12, y: 21, range: 2, room: 'yard' }, guard(17, 19, PATROL_YARD)] },
         cell: { rooms: ['cell'], spawn: { x: 7, y: 4 }, npcs: [
           { id: 'hai', x: 3, y: 5, range: 1, room: 'cell' }, { id: 'pang', x: 5, y: 3, range: 1, room: 'cell' }] },
         iso: { rooms: ['cell'], spawn: { x: 7, y: 4 }, npcs: [] }
@@ -79,7 +83,7 @@
       areas: {
         yard: { rooms: ['yard'], spawn: { x: 9, y: 20 }, npcs: [
           { id: 'tie', x: 4, y: 21, range: 1, room: 'yard' }, { id: 'mo', x: 13, y: 22, range: 1, room: 'yard' },
-          guard(9, 22), guard(16, 19)] },
+          guard(9, 22, [[9, 22], [16, 22], [16, 19], [9, 19]]), guard(16, 19)] },
         cell: { rooms: ['cell'], spawn: { x: 7, y: 4 }, npcs: [
           { id: 'tie', x: 3, y: 5, range: 1, room: 'cell' }, { id: 'mo', x: 6, y: 5, range: 1, room: 'cell' }] },
         iso: { rooms: ['cell'], spawn: { x: 7, y: 4 }, npcs: [] }
@@ -92,7 +96,7 @@
       schedule: FARM,
       areas: {
         field: { rooms: ['field'], spawn: { x: 9, y: 11 }, npcs: [
-          { id: 'tu', x: 4, y: 11, range: 2, room: 'field' }, { id: 'zhe', x: 14, y: 11, range: 2, room: 'field' }, guard(18, 11)] },
+          { id: 'tu', x: 4, y: 11, range: 2, room: 'field' }, { id: 'zhe', x: 14, y: 11, range: 2, room: 'field' }, guard(18, 11, PATROL_FIELD)] },
         grounds: { rooms: ['grounds'], spawn: { x: 13, y: 4 }, npcs: [
           { id: 'tu', x: 11, y: 5, range: 2, room: 'grounds' }, { id: 'zhe', x: 16, y: 3, range: 1, room: 'grounds' }] },
         dorm: { rooms: ['dorm'], spawn: { x: 5, y: 3 }, npcs: [

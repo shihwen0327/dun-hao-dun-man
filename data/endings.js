@@ -35,6 +35,7 @@
     { id: 'tycoon', name: '泡麵大亨', desc: '手上同時有 20 包泡麵。' },
     { id: 'raided', name: '被抄了', desc: '風聲太大，被搜房。' },
     { id: 'peacemaker', name: '舍房和事佬', desc: '用嘴砲調停派系衝突 2 次。' },
-    { id: 'kingmaker', name: '押對寶', desc: '你站的派系勢力壓倒性領先。' }
+    { id: 'kingmaker', name: '押對寶', desc: '你站的派系勢力壓倒性領先。' },
+    { id: 'ghost', name: '來無影去無蹤', desc: '在主管眼皮底下成功送東西 5 次。' }
   ];
 })(typeof window !== 'undefined' ? window : globalThis);

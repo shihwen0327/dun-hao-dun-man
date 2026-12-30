@@ -274,3 +274,8 @@ textarea { width: 100%; margin-top: 8px; background: #11131a; color: var(--text)
 .fac-power .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); }
 .fac-power i { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; }
 .fac-power-lbl { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); margin-bottom: 6px; }
+
+/* 潛行任務 */
+.sneak-box { background: var(--panel2); border: 2px dashed var(--accent); border-radius: var(--radius); padding: 6px 8px; margin: 6px 0; }
+.sneak-box b { display: block; }
+.sneak-box small { display: block; color: var(--muted); font-size: .78rem; margin: 3px 0 6px; }

@@ -7,7 +7,7 @@
  */
 (function (G) {
   'use strict';
-  var VERSION = 7;
+  var VERSION = 8;
   var PREFIX = 'dhdm_';
   var CODE_HEAD = 'DHDM';
 
@@ -100,6 +100,14 @@
       st.counts = st.counts || {};
       st.counts.sides = st.counts.sides || 0;
       st.counts.mediates = st.counts.mediates || 0;
+      return st;
+    },
+    // v7 → v8：加上潛行任務
+    7: function (st) {
+      st.sneak = null;
+      st.counts = st.counts || {};
+      st.counts.sneaks = st.counts.sneaks || 0;
+      st.counts.sneakOk = st.counts.sneakOk || 0;
       return st;
     }
   };

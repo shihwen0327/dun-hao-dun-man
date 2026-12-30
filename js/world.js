@@ -6,6 +6,10 @@
  *   var w = World.create(canvas, { joystick: el, onInteract: fn(target), onNear: fn(target|null) });
  *   w.start();
  * target：{ kind: 'prop', prop, label } 或 { kind: 'npc', id, label }
+ *
+ * 潛行：有巡邏路線（patrol）的主管會畫出視線扇形（被牆壁和擋路的家具遮住）。
+ *   w.setStealth({ range, angle, meterTime, meterMul, target: npcId, onCaught: fn, onMeter: fn(0~1) })
+ *   身上有東西時待在視線裡，被盯量表會上升，滿了呼叫 onCaught；setStealth(null) 結束。
  */
 (function (G) {
   'use strict';
@@ -202,6 +206,8 @@
     var view = { cssW: 0, cssH: 0, dpr: 1, zoom: 1 };
     var staticLayer = null, staticScale = 1, staticKey = '';
     var time = 0;
+    var stealth = null; // 潛行任務進行中的設定
+    var SIGHT = { range: 4.5, angle: 38 }; // 沒任務時也畫視線（淡色）
 
     function makeNpc(n) {
       return {
@@ -215,6 +221,83 @@
     var npcs = (M.npcs || []).map(makeNpc);
     function npcById(id) { for (var i = 0; i < npcs.length; i++) if (npcs[i].id === id) return npcs[i]; return null; }
     function charName(id) { return (CH[id] && CH[id].name) || id; }
+
+    // ---------- 主管視線 ----------
+    var DIR_ANG = { right: 0, down: Math.PI / 2, left: Math.PI, up: -Math.PI / 2 };
+    function sightBlocked(px, py) {
+      var tx = Math.floor(px / T), ty = Math.floor(py / T);
+      if (tx < 0 || ty < 0 || tx >= GW || ty >= GH) return true;
+      return blocked[ty * GW + tx] === 1;
+    }
+    /* 從 (x,y) 往 ang 方向看，最遠看到多遠（px） */
+    function castRay(x, y, ang, max) {
+      var step = 4, dx = Math.cos(ang) * step, dy = Math.sin(ang) * step;
+      for (var d = step; d < max; d += step) { x += dx; y += dy; if (sightBlocked(x, y)) return d; }
+      return max;
+    }
+    function watchers() { return npcs.filter(function (n) { return n.id === 'guard' && n.def.patrol; }); }
+    function sightCfg() { return stealth || SIGHT; }
+    /* 主管 n 看不看得到 (px,py)；回傳距離比例 0~1（越小越近），看不到回 -1 */
+    function seesPoint(n, px, py) {
+      var cfg = sightCfg(), R = cfg.range * T;
+      var dx = px - n.x, dy = py - n.y, d = Math.sqrt(dx * dx + dy * dy);
+      if (d > R) return -1;
+      var diff = Math.atan2(dy, dx) - (n.look != null ? n.look : DIR_ANG[n.dir]);
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      if (Math.abs(diff) > cfg.angle * Math.PI / 180) return -1;
+      if (castRay(n.x, n.y - 8, Math.atan2(dy + 8, dx), d) < d - 2) return -1;
+      return d / R;
+    }
+    function updateStealth(dt) {
+      if (!stealth || locked) return;
+      if (stealth.grace > 0) { stealth.grace -= dt; return; } // 剛接任務，給一點時間反應
+      var seenBy = null, best = 2;
+      watchers().forEach(function (n) {
+        var k = seesPoint(n, player.x, player.y - 8);
+        if (k >= 0 && k < best) { best = k; seenBy = n; }
+      });
+      var before = stealth.meter;
+      if (seenBy) {
+        // 越近越快被認出來；主管會停下來盯著你
+        stealth.meter += dt / stealth.meterTime * (1.6 - best) * (stealth.meterMul || 1);
+        seenBy.hold = Math.max(seenBy.hold, 0.35);
+        seenBy.look = Math.atan2(player.y - seenBy.y, player.x - seenBy.x);
+        seenBy.alert = 0.6;
+      } else {
+        stealth.meter = Math.max(0, stealth.meter - dt * 0.35);
+      }
+      stealth.seen = !!seenBy;
+      if (stealth.meter >= 1) {
+        stealth.meter = 1;
+        var cb = stealth.onCaught;
+        stealth.caught = true;
+        if (cb) cb();
+        return;
+      }
+      if (stealth.onMeter && Math.abs(before - stealth.meter) > 0.001) stealth.onMeter(stealth.meter);
+    }
+    function drawSight() {
+      var list = watchers();
+      if (!list.length) return;
+      var cfg = sightCfg(), R = cfg.range * T, half = cfg.angle * Math.PI / 180;
+      list.forEach(function (n) {
+        var base = n.look != null ? n.look : DIR_ANG[n.dir];
+        var ox = n.x, oy = n.y - 8, rays = 22;
+        ctx.beginPath();
+        ctx.moveTo(ox, oy);
+        for (var i = 0; i <= rays; i++) {
+          var a = base - half + (2 * half) * i / rays;
+          var d = castRay(ox, oy, a, R);
+          ctx.lineTo(ox + Math.cos(a) * d, oy + Math.sin(a) * d);
+        }
+        ctx.closePath();
+        var alert = n.alert > 0;
+        ctx.fillStyle = alert ? 'rgba(255,80,60,0.32)' : stealth ? 'rgba(255,214,70,0.30)' : 'rgba(255,214,70,0.13)';
+        ctx.fill();
+        if (stealth) { ctx.strokeStyle = alert ? 'rgba(255,90,70,0.7)' : 'rgba(255,214,70,0.55)'; ctx.lineWidth = 1; ctx.stroke(); }
+      });
+    }
 
     // ---------- 碰撞移動 ----------
     function collides(px, py) {
@@ -722,6 +805,7 @@
 
       // NPC
       for (var i = 0; i < npcs.length; i++) updateNpc(npcs[i], dt);
+      updateStealth(dt);
 
       // 互動偵測
       if (!locked) computeNear();
@@ -805,7 +889,9 @@
         n.bubble = { text: barks[Math.floor(Math.random() * barks.length)], t: BARK_TIME, lines: null };
         n.barkCd = BARK_CD;
       }
+      if (n.alert > 0) n.alert -= dt;
       if (n.hold > 0) { n.hold -= dt; n.walking = false; return; }
+      n.look = null;
       if (n.pts && n.pts.length) {
         var wp = n.pts[0];
         var dx = wp.x - n.x, dy = wp.y - n.y;
@@ -927,6 +1013,8 @@
         ctx.stroke();
       }
 
+      drawSight();
+
       // 人物（依 y 排序）
       var ents = [{ id: 'ayi', o: player, npc: false }];
       for (var i = 0; i < npcs.length; i++) ents.push({ id: npcs[i].id, o: npcs[i], npc: true });
@@ -986,6 +1074,32 @@
         ctx.fillStyle = '#ffd34d';
         ctx.strokeText('▼', mx, my + bob);
         ctx.fillText('▼', mx, my + bob);
+      }
+
+      // 潛行：收件人頭上的📦、被盯量表、主管的「！」
+      if (stealth) {
+        var tg = npcById(stealth.target);
+        if (tg) {
+          var b2 = Math.sin(time * 5) * 3;
+          ctx.font = '16px ' + FONT;
+          ctx.fillText('📦', tg.x - 30, tg.y - 58 + b2);
+        }
+        if (stealth.meter > 0) {
+          var bw = 34, bx = player.x - bw / 2, by = player.y - 62;
+          ctx.fillStyle = 'rgba(15,18,26,0.85)';
+          ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
+          ctx.fillStyle = stealth.meter > 0.66 ? '#ff5a46' : '#ffd34d';
+          ctx.fillRect(bx, by, bw * stealth.meter, 5);
+        }
+        watchers().forEach(function (g) {
+          if (!(g.alert > 0)) return;
+          ctx.font = 'bold 18px ' + FONT;
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(30,10,10,0.9)';
+          ctx.fillStyle = '#ff5a46';
+          ctx.strokeText('！', g.x + 18, g.y - 60);
+          ctx.fillText('！', g.x + 18, g.y - 60);
+        });
       }
 
       // 浮動文字
@@ -1155,6 +1269,12 @@
         if (view.cssW) { buildStatic(); if (!running) draw(); }
       },
       getNear: function () { return nearTarget; },
+      setStealth: function (cfg) {
+        if (!cfg) { stealth = null; npcs.forEach(function (n) { n.alert = 0; }); return; }
+        stealth = { range: cfg.range || SIGHT.range, angle: cfg.angle || SIGHT.angle, meterTime: cfg.meterTime || 1.4, meterMul: cfg.meterMul || 1,
+          target: cfg.target, onCaught: cfg.onCaught, onMeter: cfg.onMeter, meter: 0, seen: false, caught: false, grace: 1.5 };
+      },
+      getStealth: function () { return stealth; },
       resize: resize,
       // 額外：拆掉所有事件（換畫面時可用）
       destroy: function () {
@@ -1174,7 +1294,7 @@
         if (ro) ro.disconnect(); else window.removeEventListener('resize', resize);
       },
       // 除錯／測試用
-      _debug: { player: player, npcs: npcs, cam: cam, view: view, isBlocked: isBlocked, findPath: findPath, getPath: function () { return path; }, tap: onTap }
+      _debug: { seesPoint: seesPoint, watchers: watchers, player: player, npcs: npcs, cam: cam, view: view, isBlocked: isBlocked, findPath: findPath, getPath: function () { return path; }, tap: onTap }
     };
     return api;
   }
