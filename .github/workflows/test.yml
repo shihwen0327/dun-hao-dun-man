@@ -13,6 +13,6 @@ jobs:
         with:
           node-version: 22
       - name: 規則與資料測試（含多國語言檢查）
-        run: node --test tests/
+        run: node --test tests/*.test.js
       - name: 模擬 300 局，確認沒有結局超過 40%
         run: node tools/sim.js 300 | tail -3
